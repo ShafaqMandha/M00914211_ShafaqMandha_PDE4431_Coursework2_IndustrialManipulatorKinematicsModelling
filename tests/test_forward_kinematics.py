@@ -1,74 +1,114 @@
-
 import numpy as np
+import pytest
 
 from main import (
-    LINK_1_LENGTH,
-    LINK_2_LENGTH,
     LINK_3_LENGTH,
     LINK_4_LENGTH,
+    PRISMATIC_MIN,
+    PRISMATIC_MAX,
+    dh_transform,
+    forward_kinematics,
     calculate_joint_positions
 )
 
 
-def test_robot_base_position():
-    positions = calculate_joint_positions(45, 30, 20, -25)
-    assert np.allclose(positions[0], [0, 0, 0])
+def test_dh_identity_transform():
+    """DH transformation with zero parameters should be identity."""
+
+    T = dh_transform(0, 0, 0, 0)
+
+    assert np.allclose(T, np.eye(4))
 
 
-def test_first_link_length():
-    positions = calculate_joint_positions(45, 30, 20, -25)
+def test_prismatic_joint_height():
+    """Prismatic joint should move vertically by its extension."""
+
+    positions = calculate_joint_positions(0.6, 30, 20, -25)
+
+    assert np.isclose(positions[1][2], 0.6)
+
+
+def test_prismatic_extension_changes_height():
+    """Changing q1 should change the vertical position."""
+
+    low = calculate_joint_positions(0.2, 30, 20, -25)
+    high = calculate_joint_positions(0.8, 30, 20, -25)
+
     assert np.isclose(
-        np.linalg.norm(positions[1] - positions[0]),
-        LINK_1_LENGTH
+        high[1][2] - low[1][2],
+        0.6
     )
 
 
-def test_second_link_length():
-    positions = calculate_joint_positions(45, 30, 20, -25)
-    assert np.isclose(
-        np.linalg.norm(positions[2] - positions[1]),
-        LINK_2_LENGTH
+def test_prismatic_joint_limits():
+    """Prismatic extension must remain within its limits."""
+
+    assert PRISMATIC_MIN == 0.0
+    assert PRISMATIC_MAX == 1.2
+
+    with pytest.raises(ValueError):
+        forward_kinematics([-0.1, 30, 20, -25])
+
+    with pytest.raises(ValueError):
+        forward_kinematics([1.3, 30, 20, -25])
+
+
+def test_shoulder_link_length():
+    """Shoulder link should retain its DH length of 0.5 m."""
+
+    positions = calculate_joint_positions(0.6, 30, 20, -25)
+
+    length = np.linalg.norm(
+        positions[3] - positions[2]
     )
 
+    assert np.isclose(length, LINK_3_LENGTH)
 
-def test_third_link_length():
-    positions = calculate_joint_positions(45, 30, 20, -25)
-    assert np.isclose(
-        np.linalg.norm(positions[3] - positions[2]),
-        LINK_3_LENGTH
+
+def test_elbow_link_length():
+    """Elbow link should retain its DH length of 0.4 m."""
+
+    positions = calculate_joint_positions(0.6, 30, 20, -25)
+
+    length = np.linalg.norm(
+        positions[4] - positions[3]
     )
 
+    assert np.isclose(length, LINK_4_LENGTH)
 
-def test_fourth_link_length():
-    positions = calculate_joint_positions(45, 30, 20, -25)
-    assert np.isclose(
-        np.linalg.norm(positions[4] - positions[3]),
-        LINK_4_LENGTH
+
+def test_base_yaw_changes_arm_position():
+    """Changing base yaw should rotate the arm around the vertical axis."""
+
+    position_0 = forward_kinematics([0.6, 0, 20, -25])
+    position_90 = forward_kinematics([0.6, 90, 20, -25])
+
+    assert not np.allclose(position_0[:2], position_90[:2])
+
+
+def test_forward_kinematics_returns_all_frames():
+    """Four joints should produce five transformation frames."""
+
+    frames = forward_kinematics(
+        [0.6, 30, 20, -25],
+        return_all=True
     )
 
+    assert len(frames) == 5
 
-def test_end_effector_coordinates():
-    positions = calculate_joint_positions(45, 30, 20, -25)
+    for frame in frames:
+        assert frame.shape == (4, 4)
 
-    angles = np.radians([45, 75, 95, 70])
-    lengths = [0.5, 0.4, 0.3, 0.2]
 
-    expected_x = sum(
-        length * np.cos(angle)
-        for length, angle in zip(lengths, angles)
+def test_end_position_matches_final_transformation():
+    """Final position should match the last cumulative DH transform."""
+
+    q = [0.6, 30, 20, -25]
+
+    frames = forward_kinematics(q, return_all=True)
+    position = forward_kinematics(q)
+
+    assert np.allclose(
+        position,
+        frames[-1][:3, 3]
     )
-
-    expected_z = sum(
-        length * np.sin(angle)
-        for length, angle in zip(lengths, angles)
-    )
-
-    expected = np.array([expected_x, 0.0, expected_z])
-
-    assert np.allclose(positions[-1], expected, atol=1e-8)
-
-
-def test_four_joint_positions():
-    positions = calculate_joint_positions(45, 30, 20, -25)
-
-    assert len(positions) == 5
