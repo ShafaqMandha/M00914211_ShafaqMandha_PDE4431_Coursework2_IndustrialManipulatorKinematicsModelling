@@ -7,40 +7,20 @@ MISIS: M00914211
 Module: PDE4431 Robot Manipulation
 Task: Coursework 2
 
-Description:
 Four-joint PRRR industrial manipulator using Denavit-Hartenberg
 parameters, forward kinematics, inverse kinematics, joint-space
-trajectory planning and solid 3D visualisation.
-
-Configuration: PRRR (Prismatic Base, 3 Revolute Joints)
-
-Joint 1: Prismatic - Vertical Lift
-Joint 2: Revolute - Base Yaw
-Joint 3: Revolute - Shoulder Pitch
-Joint 4: Revolute - Elbow Pitch
-
-==============================================================================
-
-                  DENAVIT-HARTENBERG (DH) TABLE
-
-==============================================================================
-
-| Joint | Type                | theta       | d             | a     | alpha |
-|:-----:|:--------------------|:------------|:--------------|:------|:------|
-|   1   | Prismatic           | 0 deg       | q1 (0-1.2 m)  | 0     | 0 deg |
-|   2   | Revolute (Yaw)      | q2          | 0             | 0     | 90 deg|
-|   3   | Revolute (Shoulder) | q3          | 0             | 0.5 m | 0 deg |
-|   4   | Revolute (Elbow)    | q4          | 0             | 0.4 m | 0 deg |
-
-==============================================================================
+trajectory planning, workspace analysis and live 3D visualisation.
 """
 
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+from matplotlib.widgets import CheckButtons
 
 
+# ==============================================================================
 # ROBOT CONFIGURATION
+# ==============================================================================
 
 LINK_1_LENGTH = 1.2
 LINK_2_LENGTH = 0.0
@@ -75,18 +55,24 @@ JOINT_RADIUS = 0.055
 TURRET_HEIGHT = 0.10
 TURRET_RADIUS = 0.09
 
-# Pastel colour palette
 LINK_COLORS = [
-    "#F4A7B9",  # Blush pink
-    "#CDB4DB",  # Lavender
-    "#FFC8A2",  # Peach
-    "#A8DADC"   # Pastel blue
+    "#F4A7B9",
+    "#CDB4DB",
+    "#FFC8A2",
+    "#A8DADC"
 ]
 
 TURRET_COLOR = "#E8C1D5"
 
+BACKGROUND_COLOR = "#FFF9FC"
+TEXT_COLOR = "#665363"
+ACCENT_COLOR = "#B889A8"
+ENVELOPE_COLOR = "#BFA4D5"
 
+
+# ==============================================================================
 # DENAVIT-HARTENBERG TRANSFORMATION
+# ==============================================================================
 
 def dh_transform(a, alpha, d, theta):
     """Calculate the standard DH homogeneous transformation."""
@@ -104,7 +90,9 @@ def dh_transform(a, alpha, d, theta):
     ], dtype=float)
 
 
+# ==============================================================================
 # JOINT CONFIGURATION VALIDATION
+# ==============================================================================
 
 def validate_joint_configuration(q):
     """Validate the four joint variables and their limits."""
@@ -138,10 +126,12 @@ def validate_joint_configuration(q):
     return q
 
 
+# ==============================================================================
 # FORWARD KINEMATICS
+# ==============================================================================
 
 def forward_kinematics(q, return_all=False):
-    """Calculate the end position or cumulative DH transformations."""
+    """Calculate the end-effector position or all DH transformations."""
 
     q = validate_joint_configuration(q)
 
@@ -174,7 +164,9 @@ def forward_kinematics(q, return_all=False):
     return T04[:3, 3].copy()
 
 
+# ==============================================================================
 # INVERSE KINEMATICS
+# ==============================================================================
 
 def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
     """Calculate a valid joint configuration for an XYZ target."""
@@ -203,21 +195,27 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
         raise ValueError("Target is outside the reachable workspace.")
 
     elbow = np.radians(q4)
+
     best_candidate = None
     best_error = np.inf
 
     for theta3 in np.linspace(SHOULDER_MIN, SHOULDER_MAX, 1801):
+
         theta3_radians = np.radians(theta3)
-        planar_radial = (
-            LINK_3_LENGTH * np.cos(theta3_radians)
-            + LINK_4_LENGTH * np.cos(theta3_radians + elbow)
-        )
+
         planar_height = (
             LINK_3_LENGTH * np.sin(theta3_radians)
             + LINK_4_LENGTH * np.sin(theta3_radians + elbow)
         )
+
         q1 = z - planar_height
-        candidate = np.array([q1, theta2, theta3, q4])
+
+        candidate = np.array([
+            q1,
+            theta2,
+            theta3,
+            q4
+        ])
 
         try:
             candidate = validate_joint_configuration(candidate)
@@ -225,8 +223,8 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
             continue
 
         calculated = forward_kinematics(candidate)
-        radial_error = abs(np.hypot(calculated[0], calculated[1]) - radial_distance)
-        error = radial_error + abs(calculated[2] - z)
+        error = np.linalg.norm(calculated - target)
+
         if error < best_error:
             best_error = error
             best_candidate = candidate
@@ -234,20 +232,20 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
         if np.allclose(calculated, target, atol=1e-7):
             return candidate
 
-    # A supplied elbow can make a target outside the fixed-elbow circle.
-    # Return the nearest valid fixed-elbow configuration for elbow-input tests.
-    if best_candidate is not None and radial_distance <= LINK_3_LENGTH + LINK_4_LENGTH:
+    if best_candidate is not None and radial_distance <= (
+        LINK_3_LENGTH + LINK_4_LENGTH
+    ):
         return best_candidate
 
-    raise ValueError(
-        "Target cannot be reached within the joint limits."
-    )
+    raise ValueError("Target cannot be reached within the joint limits.")
 
 
+# ==============================================================================
 # JOINT POSITION EXTRACTION
+# ==============================================================================
 
 def calculate_joint_positions(q):
-    """Return the base and four joint XYZ positions."""
+    """Return the XYZ positions of the base and four robot joints."""
 
     transformations = forward_kinematics(q, return_all=True)
 
@@ -260,15 +258,12 @@ def calculate_joint_positions(q):
     ]
 
 
+# ==============================================================================
 # TRAJECTORY PLANNING
+# ==============================================================================
 
 def smoothstep(t):
-    """
-    Calculate cubic smoothstep interpolation.
-
-    The result starts at 0 and finishes at 1, with zero
-    velocity at both endpoints.
-    """
+    """Calculate cubic smoothstep interpolation."""
 
     if not 0.0 <= t <= 1.0:
         raise ValueError("Interpolation value must be between 0 and 1.")
@@ -277,17 +272,7 @@ def smoothstep(t):
 
 
 def plan_joint_trajectory(start, end, num_points=100):
-    """
-    Generate a smooth trajectory between two joint configurations.
-
-    Parameters:
-        start: Initial four-joint configuration.
-        end: Final four-joint configuration.
-        num_points: Number of trajectory configurations.
-
-    Returns:
-        NumPy array with shape (num_points, 4).
-    """
+    """Generate a smooth joint-space trajectory."""
 
     start = validate_joint_configuration(start)
     end = validate_joint_configuration(end)
@@ -306,18 +291,17 @@ def plan_joint_trajectory(start, end, num_points=100):
 
     for t in time_values:
         progress = smoothstep(float(t))
-
-        configuration = start + progress * (end - start)
-
-        trajectory.append(configuration)
+        trajectory.append(start + progress * (end - start))
 
     return np.asarray(trajectory, dtype=float)
 
 
+# ==============================================================================
 # WORKSPACE ANALYSIS
+# ==============================================================================
 
 def calculate_workspace(num_samples, seed=None):
-    """Sample finite workspace points using valid random configurations."""
+    """Generate random valid configurations and calculate XYZ positions."""
 
     if isinstance(num_samples, bool) or not isinstance(
         num_samples, (int, np.integer)
@@ -331,19 +315,21 @@ def calculate_workspace(num_samples, seed=None):
     points = []
 
     for _ in range(num_samples):
+
         configuration = np.array([
             rng.uniform(PRISMATIC_MIN, PRISMATIC_MAX),
             rng.uniform(BASE_MIN, BASE_MAX),
             rng.uniform(SHOULDER_MIN, SHOULDER_MAX),
             rng.uniform(ELBOW_MIN, ELBOW_MAX)
         ])
+
         points.append(forward_kinematics(configuration))
 
     return np.asarray(points, dtype=float)
 
 
 def analyse_workspace(workspace):
-    """Calculate summary statistics for a three-dimensional workspace."""
+    """Calculate numerical workspace statistics."""
 
     try:
         workspace = np.asarray(workspace, dtype=float)
@@ -353,7 +339,7 @@ def analyse_workspace(workspace):
     if workspace.size == 0:
         raise ValueError("Workspace data must not be empty.")
 
-    if workspace.shape[1:] != (3,) or workspace.ndim != 2:
+    if workspace.ndim != 2 or workspace.shape[1] != 3:
         raise ValueError("Workspace data must have shape (N, 3).")
 
     if not np.all(np.isfinite(workspace)):
@@ -361,6 +347,7 @@ def analyse_workspace(workspace):
 
     minimum = np.min(workspace, axis=0)
     maximum = np.max(workspace, axis=0)
+
     radial_reach = np.sqrt(
         workspace[:, 0] ** 2 + workspace[:, 1] ** 2
     )
@@ -376,10 +363,127 @@ def analyse_workspace(workspace):
     }
 
 
-# 3D LINK VISUALISATION
+# ==============================================================================
+# WORKING ENVELOPE GENERATION
+# ==============================================================================
+
+def generate_envelope_mesh():
+    """Generate a revolved vertical-wall and dome working envelope."""
+
+    base_offset = LINK_2_LENGTH
+    total_arm_length = LINK_3_LENGTH + LINK_4_LENGTH
+
+    z_wall = np.linspace(PRISMATIC_MIN, PRISMATIC_MAX, 16)
+
+    r_wall = np.full_like(
+        z_wall,
+        base_offset + total_arm_length
+    )
+
+    phi = np.linspace(0, np.pi / 2, 16)
+
+    r_dome = (
+        base_offset + total_arm_length * np.cos(phi)
+    )
+
+    z_dome = (
+        PRISMATIC_MAX + total_arm_length * np.sin(phi)
+    )
+
+    r_profile = np.concatenate([r_wall, r_dome])
+    z_profile = np.concatenate([z_wall, z_dome])
+
+    theta = np.linspace(0, 2 * np.pi, 36)
+
+    Theta, Index = np.meshgrid(
+        theta,
+        np.arange(len(r_profile))
+    )
+
+    R_grid = r_profile[Index]
+    Z_grid = z_profile[Index]
+
+    X = R_grid * np.cos(Theta)
+    Y = R_grid * np.sin(Theta)
+
+    return X, Y, Z_grid
+
+
+def generate_workspace_envelope(workspace, z_bins=50, angle_samples=30):
+    """Generate a radial envelope mesh from sampled workspace points."""
+
+    try:
+        workspace = np.asarray(workspace, dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError("Workspace must contain numerical coordinates.")
+
+    if workspace.size == 0:
+        raise ValueError("Workspace data must not be empty.")
+
+    if workspace.ndim != 2 or workspace.shape[1] != 3:
+        raise ValueError("Workspace data must have shape (N, 3).")
+
+    if not np.all(np.isfinite(workspace)):
+        raise ValueError("Workspace coordinates must be finite.")
+
+    if (
+        isinstance(z_bins, bool)
+        or not isinstance(z_bins, (int, np.integer))
+        or z_bins < 2
+    ):
+        raise ValueError("Height bin count must be an integer of at least 2.")
+
+    if (
+        isinstance(angle_samples, bool)
+        or not isinstance(angle_samples, (int, np.integer))
+        or angle_samples < 3
+    ):
+        raise ValueError("Angle sample count must be an integer of at least 3.")
+
+    z_values = np.linspace(
+        np.min(workspace[:, 2]),
+        np.max(workspace[:, 2]),
+        z_bins
+    )
+    angles = np.linspace(0.0, 2 * np.pi, angle_samples)
+
+    radial_reach = np.sqrt(
+        workspace[:, 0] ** 2 + workspace[:, 1] ** 2
+    )
+
+    radial_profile = np.zeros(z_bins)
+    for index, z_value in enumerate(z_values):
+        if z_bins == 1:
+            nearest = workspace[:, 2] == z_value
+        else:
+            lower = z_values[index - 1] if index > 0 else z_value
+            upper = z_values[index + 1] if index < z_bins - 1 else z_value
+            nearest = (
+                (workspace[:, 2] >= lower)
+                & (workspace[:, 2] <= upper)
+            )
+
+        if np.any(nearest):
+            radial_profile[index] = np.max(radial_reach[nearest])
+        else:
+            radial_profile[index] = np.max(radial_reach)
+
+    # The PRRR arm links have a maximum radial reach of 0.9 m.
+    radial_profile = np.minimum(radial_profile, LINK_3_LENGTH + LINK_4_LENGTH)
+    Radius, Angles = np.meshgrid(radial_profile, angles, indexing="ij")
+    Z, _ = np.meshgrid(z_values, angles, indexing="ij")
+    X = Radius * np.cos(Angles)
+    Y = Radius * np.sin(Angles)
+
+    return X, Y, Z
+
+
+# ==============================================================================
+# 3D ROBOT DRAWING FUNCTIONS
+# ==============================================================================
 
 def draw_link(ax, start, end, color, radius=LINK_RADIUS):
-    """Draw a solid cylindrical link between two 3D points."""
+    """Draw a solid cylindrical robot link using lightweight geometry."""
 
     start = np.asarray(start, dtype=float)
     end = np.asarray(end, dtype=float)
@@ -411,33 +515,27 @@ def draw_link(ax, start, end, color, radius=LINK_RADIUS):
 
     vector2 = np.cross(direction, vector1)
 
-    angle = np.linspace(0, 2 * np.pi, 30)
-    distance = np.linspace(0, length, 10)
+    angle = np.linspace(0, 2 * np.pi, 12)
+    distance = np.linspace(0, length, 5)
 
     angle_grid, distance_grid = np.meshgrid(angle, distance)
 
+    cos_angle = np.cos(angle_grid)
+    sin_angle = np.sin(angle_grid)
+
     x = (
         start[0] + direction[0] * distance_grid
-        + radius * (
-            vector1[0] * np.cos(angle_grid)
-            + vector2[0] * np.sin(angle_grid)
-        )
+        + radius * (vector1[0] * cos_angle + vector2[0] * sin_angle)
     )
 
     y = (
         start[1] + direction[1] * distance_grid
-        + radius * (
-            vector1[1] * np.cos(angle_grid)
-            + vector2[1] * np.sin(angle_grid)
-        )
+        + radius * (vector1[1] * cos_angle + vector2[1] * sin_angle)
     )
 
     z = (
         start[2] + direction[2] * distance_grid
-        + radius * (
-            vector1[2] * np.cos(angle_grid)
-            + vector2[2] * np.sin(angle_grid)
-        )
+        + radius * (vector1[2] * cos_angle + vector2[2] * sin_angle)
     )
 
     ax.plot_surface(
@@ -453,8 +551,8 @@ def draw_joint(ax, position, color, radius=JOINT_RADIUS):
 
     position = np.asarray(position, dtype=float)
 
-    u = np.linspace(0, 2 * np.pi, 20)
-    v = np.linspace(0, np.pi, 20)
+    u = np.linspace(0, 2 * np.pi, 10)
+    v = np.linspace(0, np.pi, 8)
 
     x = position[0] + radius * np.outer(np.cos(u), np.sin(v))
     y = position[1] + radius * np.outer(np.sin(u), np.sin(v))
@@ -469,11 +567,11 @@ def draw_joint(ax, position, color, radius=JOINT_RADIUS):
 
 
 def draw_turret(ax, position):
-    """Draw the cylindrical base turret."""
+    """Draw the cylindrical robot turret."""
 
     position = np.asarray(position, dtype=float)
 
-    theta = np.linspace(0, 2 * np.pi, 30)
+    theta = np.linspace(0, 2 * np.pi, 16)
 
     z = np.linspace(
         position[2] - TURRET_HEIGHT / 2,
@@ -494,122 +592,310 @@ def draw_turret(ax, position):
     )
 
 
-# ROBOT DISPLAY
+# ==============================================================================
+# ROBOT VISUALISATION
+# ==============================================================================
 
-def draw_robot_on_axes(ax, q, title="Four-Joint PRRR Industrial Manipulator"):
-    """Draw the complete robot on an existing 3D axes."""
+def draw_robot_on_axes(ax, q):
+    """Draw the complete PRRR robot on a 3D axes."""
 
     positions = calculate_joint_positions(q)
 
     base, joint_1, joint_2, joint_3, joint_4 = positions
 
-    # Vertical prismatic lift
     draw_link(ax, base, joint_1, LINK_COLORS[0])
-
-    # Base turret
     draw_turret(ax, joint_2)
-
-    # Shoulder link
     draw_link(ax, joint_2, joint_3, LINK_COLORS[2])
-
-    # Elbow link
     draw_link(ax, joint_3, joint_4, LINK_COLORS[3])
 
-    # All four joint markers
     draw_joint(ax, joint_1, LINK_COLORS[0])
     draw_joint(ax, joint_2, LINK_COLORS[1])
     draw_joint(ax, joint_3, LINK_COLORS[2])
     draw_joint(ax, joint_4, LINK_COLORS[3])
 
-    # Joint labels
-    ax.text(*base, " Base", color="#555555")
-    ax.text(*joint_1, " J1", color="#555555")
-    ax.text(*joint_2, " J2", color="#555555")
-    ax.text(*joint_3, " J3", color="#555555")
-    ax.text(*joint_4, " J4", color="#555555")
+    ax.text(*base, " Base", color=TEXT_COLOR, fontsize=8)
+    ax.text(*joint_1, " J1", color=TEXT_COLOR, fontsize=8)
+    ax.text(*joint_2, " J2", color=TEXT_COLOR, fontsize=8)
+    ax.text(*joint_3, " J3", color=TEXT_COLOR, fontsize=8)
+    ax.text(*joint_4, " J4", color=TEXT_COLOR, fontsize=8)
 
-    # Preserve the original graph dimensions
-    ax.set_title(title, fontsize=13, pad=18, color="#8D6278")
-    ax.set_xlabel("X Position (m)")
-    ax.set_ylabel("Y Position (m)")
-    ax.set_zlabel("Z Position (m)")
+    ax.set_title(
+        "PRRR Industrial Manipulator",
+        fontsize=13,
+        fontweight="bold",
+        color=TEXT_COLOR,
+        pad=12
+    )
 
-    ax.set_xlim(-1.2, 1.2)
-    ax.set_ylim(-1.2, 1.2)
-    ax.set_zlim(0, 1.8)
+    ax.set_xlabel("X Position (m)", labelpad=6)
+    ax.set_ylabel("Y Position (m)", labelpad=6)
+    ax.set_zlabel("Z Position (m)", labelpad=6)
+
+    ax.set_xlim(-1.15, 1.15)
+    ax.set_ylim(-1.15, 1.15)
+    ax.set_zlim(
+        PRISMATIC_MIN,
+        PRISMATIC_MAX + LINK_3_LENGTH + LINK_4_LENGTH
+    )
 
     ax.set_box_aspect((1, 1, 1))
-    ax.grid(True)
+    ax.view_init(elev=25, azim=45)
 
 
-def display_robot(q):
-    """Display the robot in its supplied joint configuration."""
+# ==============================================================================
+# NUMERICAL WORKSPACE AND LIVE JOINT INFORMATION PANEL
+# ==============================================================================
 
-    q = validate_joint_configuration(q)
+def draw_workspace_information(ax, statistics, q):
+    """Display live joint values."""
 
-    fig = plt.figure(figsize=(10, 8))
-    ax = fig.add_subplot(111, projection="3d")
+    ax.clear()
+    ax.axis("off")
+    del statistics
 
-    draw_robot_on_axes(ax, q)
+    ax.text(
+        0.04,
+        0.97,
+        "LIVE JOINT CONFIGURATION",
+        transform=ax.transAxes,
+        fontsize=13,
+        color=ACCENT_COLOR,
+        fontweight="bold",
+        verticalalignment="top"
+    )
 
-    plt.tight_layout()
-    plt.show()
+    joint_labels = [
+        "J1 Prismatic",
+        "J2 Base",
+        "J3 Shoulder",
+        "J4 Elbow"
+    ]
+
+    joint_units = ["m", "deg", "deg", "deg"]
+
+    joint_texts = []
+    y = 0.87
+
+    for index in range(4):
+        text_artist = ax.text(
+            0.04,
+            y,
+            f"{joint_labels[index]:16s} "
+            f"{q[index]:8.3f} {joint_units[index]}",
+            transform=ax.transAxes,
+            fontsize=12,
+            color=TEXT_COLOR,
+            verticalalignment="top",
+            family="monospace",
+            fontweight="bold"
+        )
+
+        joint_texts.append(text_artist)
+        y -= 0.09
+
+    return joint_texts
 
 
-# ROBOT MOVEMENT ANIMATION
+# ==============================================================================
+# LIVE ROBOT ANIMATION AND WORKSPACE VISUALISATION
+# ==============================================================================
 
-def animate_robot(start=None, end=None, num_points=60):
-    """Animate the robot following a smooth joint-space trajectory."""
+def display_robot(start, end, workspace=None):
+    """
+    Display the animated robot, workspace information and envelope toggle.
 
-    if start is None:
-        start = [
-            INITIAL_EXTENSION,
-            INITIAL_BASE_ANGLE,
-            INITIAL_SHOULDER_ANGLE,
-            INITIAL_ELBOW_ANGLE
-        ]
+    Left:
+        Animated solid PRRR robot and working-envelope wireframe.
 
-    if end is None:
-        end = [1.0, 60.0, 35.0, -50.0]
+    Right:
+        Workspace statistics and live joint configuration.
 
+    Bottom:
+        Working-envelope enable/disable checkbox.
+    """
+
+    start = validate_joint_configuration(start)
+    end = validate_joint_configuration(end)
+
+    if workspace is None:
+        workspace = calculate_workspace(
+            num_samples=3500,
+            seed=42
+        )
+
+    statistics = analyse_workspace(workspace)
+
+    # A lighter animation trajectory improves rendering performance.
     trajectory = plan_joint_trajectory(
         start,
         end,
-        num_points=num_points
+        num_points=45
     )
 
-    fig = plt.figure(figsize=(10, 8))
-    ax = fig.add_subplot(111, projection="3d")
+    # Generate the envelope only once.
+    env_X, env_Y, env_Z = generate_envelope_mesh()
+
+    fig = plt.figure(
+        figsize=(14, 8),
+        facecolor=BACKGROUND_COLOR
+    )
+
+    fig.suptitle(
+        "INDUSTRIAL MANIPULATOR - LIVE WORKSPACE VISUALISATION",
+        fontsize=15,
+        fontweight="bold",
+        color=TEXT_COLOR,
+        y=0.96
+    )
+
+    grid = fig.add_gridspec(
+        1,
+        2,
+        width_ratios=[1.55, 1],
+        left=0.04,
+        right=0.97,
+        top=0.87,
+        bottom=0.17,
+        wspace=0.13
+    )
+
+    robot_ax = fig.add_subplot(
+        grid[0, 0],
+        projection="3d"
+    )
+
+    information_ax = fig.add_subplot(grid[0, 1])
+
+    # Panel is created once; only the joint values are updated.
+    joint_texts = draw_workspace_information(
+        information_ax,
+        statistics,
+        trajectory[0]
+    )
+
+    envelope_state = {"visible": True}
+    current_frame = {"value": 0}
+
+    joint_labels = [
+        "J1 Prismatic",
+        "J2 Base",
+        "J3 Shoulder",
+        "J4 Elbow"
+    ]
+
+    joint_units = ["m", "deg", "deg", "deg"]
 
     def update(frame):
-        ax.clear()
+        """Update the robot and live numerical joint values."""
+
+        frame = int(frame) % len(trajectory)
+        current_frame["value"] = frame
 
         q = trajectory[frame]
 
-        title = (
-            "Smooth Robot Trajectory\n"
-            f"Lift: {q[0]:.2f} m | "
-            f"Base: {q[1]:.1f} deg | "
-            f"Shoulder: {q[2]:.1f} deg | "
-            f"Elbow: {q[3]:.1f} deg"
-        )
+        robot_ax.clear()
 
-        draw_robot_on_axes(ax, q, title)
+        if envelope_state["visible"]:
+            robot_ax.plot_wireframe(
+                env_X,
+                env_Y,
+                env_Z,
+                color=ENVELOPE_COLOR,
+                alpha=0.28,
+                rstride=2,
+                cstride=3,
+                linewidth=0.55
+            )
 
-    animation = FuncAnimation(
+        draw_robot_on_axes(robot_ax, q)
+
+        for index, text_artist in enumerate(joint_texts):
+            text_artist.set_text(
+                f"{joint_labels[index]:16s} "
+                f"{q[index]:8.3f} {joint_units[index]}"
+            )
+
+        return joint_texts
+
+    # Draw the initial robot before the animation begins.
+    update(0)
+
+    # --------------------------------------------------------------------------
+    # WORKING ENVELOPE TOGGLE
+    # --------------------------------------------------------------------------
+
+    checkbox_ax = fig.add_axes([
+        0.405,
+        0.055,
+        0.28,
+        0.075
+    ])
+
+    checkbox_ax.set_facecolor("#F8EDF4")
+
+    envelope_checkbox = CheckButtons(
+        checkbox_ax,
+        ["Show Working Envelope"],
+        [True]
+    )
+
+    # Improve checkbox appearance.
+    for label in envelope_checkbox.labels:
+        label.set_color(TEXT_COLOR)
+        label.set_fontsize(10)
+
+    def toggle_envelope(label):
+        """Enable or disable the working-envelope wireframe."""
+
+        if label == "Show Working Envelope":
+            envelope_state["visible"] = envelope_checkbox.get_status()[0]
+
+        update(current_frame["value"])
+        fig.canvas.draw_idle()
+
+    envelope_checkbox.on_clicked(toggle_envelope)
+
+    fig.text(
+        0.045,
+        0.075,
+        "LIVE ROBOT MOVEMENT",
+        fontsize=9,
+        fontweight="bold",
+        color=ACCENT_COLOR
+    )
+
+    fig.text(
+        0.045,
+        0.045,
+        "Workspace analysis and joint monitoring",
+        fontsize=8,
+        color=TEXT_COLOR
+    )
+
+    # --------------------------------------------------------------------------
+    # ANIMATION
+    # --------------------------------------------------------------------------
+
+    robot_animation = FuncAnimation(
         fig,
         update,
         frames=len(trajectory),
-        interval=80,
-        blit=False,
+        interval=100,
         repeat=True,
+        blit=False,
         cache_frame_data=False
     )
 
-    return animation
+    # Keep references alive while the figure is open.
+    fig._robot_animation = robot_animation
+    fig._envelope_checkbox = envelope_checkbox
+
+    return robot_animation
 
 
+# ==============================================================================
 # MAIN PROGRAM
+# ==============================================================================
 
 if __name__ == "__main__":
 
@@ -630,27 +916,15 @@ if __name__ == "__main__":
     print("\nINDUSTRIAL MANIPULATOR - KINEMATICS")
     print("=" * 50)
 
-    print("\nINITIAL JOINT CONFIGURATION")
-
-    joint_names = [
-        "Prismatic extension",
-        "Base rotation",
-        "Shoulder rotation",
-        "Elbow rotation"
-    ]
-
-    for name, value in zip(joint_names, initial_configuration):
-        print(f"{name}: {value}")
-
-    # Forward kinematics
+    # FORWARD KINEMATICS
     print("\nFORWARD KINEMATICS")
     print("=" * 50)
 
     initial_position = forward_kinematics(initial_configuration)
 
-    print("Initial end position:", initial_position)
+    print("Initial end-effector position:", initial_position)
 
-    # Inverse kinematics
+    # INVERSE KINEMATICS
     print("\nINVERSE KINEMATICS")
     print("=" * 50)
 
@@ -662,14 +936,14 @@ if __name__ == "__main__":
     print("Calculated joint configuration:")
     print(calculated_configuration)
 
-    # Trajectory planning
+    # TRAJECTORY PLANNING
     print("\nTRAJECTORY PLANNING")
     print("=" * 50)
 
     trajectory = plan_joint_trajectory(
         initial_configuration,
         final_configuration,
-        num_points=60
+        num_points=100
     )
 
     print("Trajectory generated successfully.")
@@ -677,11 +951,37 @@ if __name__ == "__main__":
     print("Starting configuration:", trajectory[0])
     print("Ending configuration:", trajectory[-1])
 
-    # Animate the planned trajectory
-    robot_animation = animate_robot(
+    # WORKSPACE ANALYSIS
+    print("\nWORKSPACE ANALYSIS")
+    print("=" * 50)
+
+    workspace = calculate_workspace(
+        num_samples=3500,
+        seed=42
+    )
+
+    workspace_statistics = analyse_workspace(workspace)
+
+    print("Workspace samples:", workspace_statistics["sample_count"])
+    print("Minimum XYZ:", workspace_statistics["minimum"])
+    print("Maximum XYZ:", workspace_statistics["maximum"])
+    print("X range:", workspace_statistics["x_range"])
+    print("Y range:", workspace_statistics["y_range"])
+    print("Z range:", workspace_statistics["z_range"])
+
+    print(
+        "Maximum radial reach:",
+        workspace_statistics["maximum_radial_reach"]
+    )
+
+    # LIVE ROBOT VISUALISATION
+    print("\nSTARTING LIVE ROBOT VISUALISATION")
+    print("=" * 50)
+
+    robot_animation = display_robot(
         initial_configuration,
         final_configuration,
-        num_points=60
+        workspace
     )
 
     plt.show()
