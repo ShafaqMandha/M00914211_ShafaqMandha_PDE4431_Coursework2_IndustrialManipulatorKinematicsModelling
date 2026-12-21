@@ -95,14 +95,11 @@ def dh_transform(a, alpha, d, theta):
 
 def forward_kinematics(q, return_all=False):
     """
-    Calculate the configuration of the four-joint PRRR robot.
+    Calculate the four-joint PRRR robot configuration.
 
     q = [d1, theta2, theta3, theta4]
 
-    Joint 1: Prismatic vertical lift
-    Joint 2: Revolute base yaw
-    Joint 3: Revolute shoulder
-    Joint 4: Revolute elbow
+    Returns cumulative DH transformations for each joint.
     """
 
     if len(q) != 4:
@@ -116,73 +113,59 @@ def forward_kinematics(q, return_all=False):
             f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
         )
 
-    # Convert revolute angles from degrees to radians.
+    # Convert revolute angles to radians.
     t2, t3, t4 = np.radians([t2, t3, t4])
 
-    # Joint 1: Prismatic vertical lift.
-    T01 = dh_transform(
-        a=0,
-        alpha=0,
-        d=d1,
-        theta=0
-    )
+    # Individual DH transformations.
+    T01 = dh_transform(0, 0, d1, 0)
 
-    # Joint 2: Revolute base yaw.
-    # DH twist is +90 degrees, as specified in the schematic.
     T12 = dh_transform(
-        a=0,
-        alpha=np.pi / 2,
-        d=0,
-        theta=t2
+        0, np.pi / 2, 0, t2
     )
 
-    # Joint 3: Revolute shoulder.
     T23 = dh_transform(
-        a=LINK_3_LENGTH,
-        alpha=0,
-        d=0,
-        theta=t3
+        LINK_3_LENGTH, 0, 0, t3
     )
 
-    # Joint 4: Revolute elbow.
     T34 = dh_transform(
-        a=LINK_4_LENGTH,
-        alpha=0,
-        d=0,
-        theta=t4
+        LINK_4_LENGTH, 0, 0, t4
     )
 
-    # Calculate cumulative transformations.
+    # Cumulative transformations.
     T02 = T01 @ T12
     T03 = T02 @ T23
     T04 = T03 @ T34
 
     if return_all:
-        return [
-            np.eye(4),
-            T01,
-            T02,
-            T03,
-            T04
-        ]
+        return {
+            "T01": T01,
+            "T02": T02,
+            "T03": T03,
+            "T04": T04
+        }
 
     return T04[:3, 3]
 
 
+
 def calculate_joint_positions(d1, theta2, theta3, theta4):
-    """Return the five coordinate positions of the four-joint robot."""
+    """Calculate positions using cumulative DH transformations."""
 
     frames = forward_kinematics(
         [d1, theta2, theta3, theta4],
         return_all=True
     )
 
-    positions = tuple(
-        frame[:3, 3].copy()
-        for frame in frames
+    positions = (
+        np.array([0.0, 0.0, 0.0]),
+        frames["T01"][:3, 3].copy(),
+        frames["T02"][:3, 3].copy(),
+        frames["T03"][:3, 3].copy(),
+        frames["T04"][:3, 3].copy()
     )
 
     return positions
+
 
 
 # 4. SOLID LINK VISUALISATION
