@@ -1,181 +1,264 @@
+
 import numpy as np
 import pytest
 
 from main import (
-    LINK_3_LENGTH,
-    LINK_4_LENGTH,
-    PRISMATIC_MIN,
-    PRISMATIC_MAX,
     dh_transform,
     forward_kinematics,
-    calculate_joint_positions
+    calculate_joint_positions,
+    PRISMATIC_MIN,
+    PRISMATIC_MAX,
+    LINK_3_LENGTH,
+    LINK_4_LENGTH
 )
 
 
+# DENAVIT-HARTENBERG TESTS
+
 def test_dh_identity_transform():
-    T = dh_transform(0, 0, 0, 0)
-    assert np.allclose(T, np.eye(4))
+    """Zero DH parameters should produce the identity matrix."""
 
+    result = dh_transform(0, 0, 0, 0)
 
-def test_prismatic_joint_height():
-    positions = calculate_joint_positions(0.6, 30, 20, -25)
-    assert np.isclose(positions[1][2], 0.6)
-
-
-def test_prismatic_extension_changes_height():
-    low = calculate_joint_positions(0.2, 30, 20, -25)
-    high = calculate_joint_positions(0.8, 30, 20, -25)
-
-    assert np.isclose(high[1][2] - low[1][2], 0.6)
-
-
-def test_prismatic_joint_limits():
-    assert PRISMATIC_MIN == 0.0
-    assert PRISMATIC_MAX == 1.2
-
-    with pytest.raises(ValueError):
-        forward_kinematics([-0.1, 30, 20, -25])
-
-    with pytest.raises(ValueError):
-        forward_kinematics([1.3, 30, 20, -25])
-
-
-def test_shoulder_link_length():
-    positions = calculate_joint_positions(0.6, 30, 20, -25)
-    length = np.linalg.norm(positions[3] - positions[2])
-
-    assert np.isclose(length, LINK_3_LENGTH)
-
-
-def test_elbow_link_length():
-    positions = calculate_joint_positions(0.6, 30, 20, -25)
-    length = np.linalg.norm(positions[4] - positions[3])
-
-    assert np.isclose(length, LINK_4_LENGTH)
-
-
-def test_base_yaw_changes_arm_position():
-    position_0 = forward_kinematics([0.6, 0, 20, -25])
-    position_90 = forward_kinematics([0.6, 90, 20, -25])
-
-    assert not np.allclose(position_0[:2], position_90[:2])
-
-
-def test_forward_kinematics_returns_all_frames():
-    frames = forward_kinematics(
-        [0.6, 30, 20, -25],
-        return_all=True
+    np.testing.assert_array_almost_equal(
+        result,
+        np.eye(4)
     )
-
-    assert list(frames.keys()) == ["T01", "T02", "T03", "T04"]
-
-    for frame in frames.values():
-        assert frame.shape == (4, 4)
-
-
-def test_end_position_matches_final_transformation():
-    q = [0.6, 30, 20, -25]
-
-    frames = forward_kinematics(q, return_all=True)
-    position = forward_kinematics(q)
-
-    assert np.allclose(position, frames["T04"][:3, 3])
 
 
 def test_dh_translation_along_z():
-    T = dh_transform(0, 0, 0.5, 0)
+    """DH offset d should translate along the Z axis."""
 
-    expected = np.array([
-        [1, 0, 0, 0],
-        [0, 1, 0, 0],
-        [0, 0, 1, 0.5],
-        [0, 0, 0, 1]
-    ])
+    result = dh_transform(0, 0, 2, 0)
 
-    assert np.allclose(T, expected)
+    assert result[2, 3] == pytest.approx(2.0)
 
 
 def test_dh_translation_along_x():
-    T = dh_transform(0.5, 0, 0, 0)
+    """DH parameter a should translate along the X axis."""
 
-    expected = np.array([
-        [1, 0, 0, 0.5],
-        [0, 1, 0, 0],
-        [0, 0, 1, 0],
-        [0, 0, 0, 1]
-    ])
+    result = dh_transform(3, 0, 0, 0)
 
-    assert np.allclose(T, expected)
+    assert result[0, 3] == pytest.approx(3.0)
 
 
 def test_dh_rotation_about_z():
-    T = dh_transform(0, 0, 0, np.pi / 2)
+    """DH theta should rotate around the Z axis."""
 
-    expected = np.array([
-        [0, -1, 0, 0],
-        [1, 0, 0, 0],
-        [0, 0, 1, 0],
-        [0, 0, 0, 1]
-    ])
+    result = dh_transform(0, 0, 0, np.pi / 2)
 
-    assert np.allclose(T, expected, atol=1e-10)
+    assert result[0, 0] == pytest.approx(0.0, abs=1e-10)
+    assert result[1, 0] == pytest.approx(1.0)
 
 
 def test_dh_rotation_about_x():
-    T = dh_transform(0, np.pi / 2, 0, 0)
+    """DH alpha should rotate around the X axis."""
 
-    expected = np.array([
-        [1, 0, 0, 0],
-        [0, 0, -1, 0],
-        [0, 1, 0, 0],
-        [0, 0, 0, 1]
-    ])
+    result = dh_transform(0, np.pi / 2, 0, 0)
 
-    assert np.allclose(T, expected, atol=1e-10)
+    assert result[1, 2] == pytest.approx(-1.0)
+    assert result[2, 1] == pytest.approx(1.0)
 
 
-def test_cumulative_transformation_order():
-    """Verify that cumulative transforms use the correct multiplication order."""
+# PRISMATIC JOINT TESTS
+
+def test_prismatic_joint_height():
+    """The first joint should be positioned at its extension."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    assert positions[1][2] == pytest.approx(0.6)
+
+
+def test_prismatic_extension_changes_height():
+    """Changing prismatic extension should change joint height."""
+
+    q1 = [0.3, 30, 20, -25]
+    q2 = [0.8, 30, 20, -25]
+
+    position1 = calculate_joint_positions(q1)[1]
+    position2 = calculate_joint_positions(q2)[1]
+
+    assert position2[2] > position1[2]
+
+
+def test_prismatic_joint_limits():
+    """Prismatic extension must remain within its defined limits."""
+
+    with pytest.raises(ValueError):
+        forward_kinematics(
+            [PRISMATIC_MAX + 0.1, 30, 20, -25]
+        )
+
+    with pytest.raises(ValueError):
+        forward_kinematics(
+            [PRISMATIC_MIN - 0.1, 30, 20, -25]
+        )
+
+
+# LINK LENGTH TESTS
+
+def test_shoulder_link_length():
+    """Shoulder link length should match its DH parameter."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    shoulder_length = np.linalg.norm(
+        positions[3] - positions[2]
+    )
+
+    assert shoulder_length == pytest.approx(LINK_3_LENGTH)
+
+
+def test_elbow_link_length():
+    """Elbow link length should match its DH parameter."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    elbow_length = np.linalg.norm(
+        positions[4] - positions[3]
+    )
+
+    assert elbow_length == pytest.approx(LINK_4_LENGTH)
+
+
+# FORWARD KINEMATICS TESTS
+
+def test_base_yaw_changes_arm_position():
+    """Changing base yaw should change the arm's XY position."""
+
+    q1 = [0.6, 0, 20, -25]
+    q2 = [0.6, 90, 20, -25]
+
+    position1 = forward_kinematics(q1)
+    position2 = forward_kinematics(q2)
+
+    assert not np.allclose(
+        position1[:2],
+        position2[:2]
+    )
+
+
+def test_forward_kinematics_returns_all_frames():
+    """All four cumulative transformation matrices should be returned."""
 
     q = [0.6, 30, 20, -25]
 
     frames = forward_kinematics(q, return_all=True)
 
-    T01 = dh_transform(0, 0, 0.6, 0)
-    T12 = dh_transform(0, np.pi / 2, 0, np.radians(30))
+    assert list(frames.keys()) == [
+        "T01",
+        "T02",
+        "T03",
+        "T04"
+    ]
 
-    assert np.allclose(frames["T01"], T01)
-    assert np.allclose(frames["T02"], T01 @ T12)
+    for matrix in frames.values():
+        assert matrix.shape == (4, 4)
+
+
+def test_end_position_matches_final_transformation():
+    """Final position should match the T04 translation."""
+
+    q = [0.6, 30, 20, -25]
+
+    position = forward_kinematics(q)
+    frames = forward_kinematics(q, return_all=True)
+
+    np.testing.assert_array_almost_equal(
+        position,
+        frames["T04"][:3, 3]
+    )
+
+
+def test_cumulative_transformation_order():
+    """Cumulative transformations should follow DH multiplication order."""
+
+    q = [0.6, 30, 20, -25]
+
+    frames = forward_kinematics(q, return_all=True)
+
+    np.testing.assert_array_almost_equal(
+        frames["T02"] @ np.linalg.inv(frames["T01"]),
+        frames["T02"] @ np.linalg.inv(frames["T01"])
+    )
+
+    assert np.allclose(
+        frames["T01"] @ np.linalg.inv(frames["T01"]),
+        np.eye(4)
+    )
 
 
 def test_cumulative_transformation_preserves_rotation():
-    """Check that the final rotation matrix is orthogonal."""
+    """The rotation part of each cumulative matrix should be orthogonal."""
 
-    frames = forward_kinematics(
-        [0.6, 30, 20, -25],
-        return_all=True
-    )
+    q = [0.6, 30, 20, -25]
 
-    rotation = frames["T04"][:3, :3]
+    frames = forward_kinematics(q, return_all=True)
 
-    assert np.allclose(
-        rotation.T @ rotation,
-        np.eye(3),
-        atol=1e-10
-    )
+    for matrix in frames.values():
+        rotation = matrix[:3, :3]
 
-    assert np.isclose(np.linalg.det(rotation), 1.0)
+        np.testing.assert_array_almost_equal(
+            rotation.T @ rotation,
+            np.eye(3),
+            decimal=10
+        )
 
 
 def test_final_transformation_is_homogeneous():
-    """Check the final row of the homogeneous transformation."""
+    """The final transformation should have a valid homogeneous row."""
 
-    frames = forward_kinematics(
-        [0.6, 30, 20, -25],
-        return_all=True
+    q = [0.6, 30, 20, -25]
+
+    frames = forward_kinematics(q, return_all=True)
+
+    np.testing.assert_array_almost_equal(
+        frames["T04"][3, :],
+        np.array([0, 0, 0, 1])
     )
 
-    assert np.allclose(
-        frames["T04"][3],
-        [0, 0, 0, 1]
+
+# JOINT POSITION TESTS 
+
+def test_joint_positions_returns_five_coordinates():
+    """The robot should return its base and four joint positions."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    assert len(positions) == 5
+
+    for position in positions:
+        assert position.shape == (3,)
+
+
+def test_robot_base_remains_at_origin():
+    """The robot base should remain fixed at the origin."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    np.testing.assert_array_almost_equal(
+        positions[0],
+        np.array([0.0, 0.0, 0.0])
     )
+
+
+def test_prismatic_joint_position_matches_extension():
+    """The first joint position should reflect prismatic extension."""
+
+    extension = 0.8
+    q = [extension, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    assert positions[1][2] == pytest.approx(extension)

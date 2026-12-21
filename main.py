@@ -35,51 +35,58 @@ Joint 4: Revolute - Elbow Pitch
 import numpy as np
 import matplotlib.pyplot as plt
 
-# 1. ROBOT CONFIGURATION
 
-# DH link dimensions (metres)
-LINK_1_LENGTH = 1.2       # Maximum prismatic travel
-LINK_2_LENGTH = 0.0       # Base yaw has no DH link offset
-LINK_3_LENGTH = 0.5       # Shoulder link
-LINK_4_LENGTH = 0.4       # Elbow link
+# ROBOT CONFIGURATION
+
+# Link lengths (metres)
+LINK_1_LENGTH = 1.2
+LINK_2_LENGTH = 0.0
+LINK_3_LENGTH = 0.5
+LINK_4_LENGTH = 0.4
 
 # Prismatic joint limits
 PRISMATIC_MIN = 0.0
 PRISMATIC_MAX = 1.2
 
 # Initial joint configuration
-PRISMATIC_EXTENSION = 0.6
-JOINT_2_ANGLE = 30.0
-JOINT_3_ANGLE = 20.0
-JOINT_4_ANGLE = -25.0
+INITIAL_EXTENSION = 0.6
+INITIAL_BASE_ANGLE = 30.0
+INITIAL_SHOULDER_ANGLE = 20.0
+INITIAL_ELBOW_ANGLE = -25.0
 
-# Visual configuration
-LINK_COLORS = [
-    "#888888",   # Vertical lift
-    "#1f77b4",   # Base yaw housing
-    "#ff7f0e",   # Shoulder link
-    "#9467bd"    # Elbow link
-]
-
+# Visualisation dimensions
 LINK_RADIUS = 0.035
 JOINT_RADIUS = 0.055
 TURRET_HEIGHT = 0.10
 TURRET_RADIUS = 0.09
 
+# Link colours
+LINK_COLORS = [
+    "#888888",  # Prismatic lift
+    "#1f77b4",  # Base rotation
+    "#ff7f0e",  # Shoulder
+    "#9467bd"   # Elbow
+]
 
-# 2. DENAVIT-HARTENBERG TRANSFORMATION
+
+# DENAVIT-HARTENBERG TRANSFORMATION
 
 def dh_transform(a, alpha, d, theta):
     """
-    Calculate a standard Denavit-Hartenberg
-    homogeneous transformation matrix.
+    Calculate the standard Denavit-Hartenberg transformation.
 
-    All angular inputs are in radians.
+    Parameters:
+        a: Link length
+        alpha: Link twist in radians
+        d: Link offset
+        theta: Joint angle in radians
+
+    Returns:
+        4x4 homogeneous transformation matrix.
     """
 
     ct = np.cos(theta)
     st = np.sin(theta)
-
     ca = np.cos(alpha)
     sa = np.sin(alpha)
 
@@ -88,24 +95,34 @@ def dh_transform(a, alpha, d, theta):
         [st, ct * ca, -ct * sa, a * st],
         [0, sa, ca, d],
         [0, 0, 0, 1]
-    ])
+    ], dtype=float)
 
 
-# 3. FORWARD KINEMATICS
+# FORWARD KINEMATICS
 
 def forward_kinematics(q, return_all=False):
     """
-    Calculate the four-joint PRRR robot configuration.
+    Calculate forward kinematics for the four-joint PRRR robot.
 
-    q = [d1, theta2, theta3, theta4]
+    Joint variables:
+        q[0]: Prismatic extension in metres
+        q[1]: Base rotation in degrees
+        q[2]: Shoulder rotation in degrees
+        q[3]: Elbow rotation in degrees
 
-    Returns cumulative DH transformations for each joint.
+    Returns:
+        If return_all is False:
+            Final XYZ position.
+
+        If return_all is True:
+            Dictionary containing cumulative transformations
+            T01, T02, T03 and T04.
     """
 
     if len(q) != 4:
-        raise ValueError("The four-joint robot requires four joint values.")
+        raise ValueError("The robot requires exactly four joint variables.")
 
-    d1, t2, t3, t4 = q
+    d1 = float(q[0])
 
     if not PRISMATIC_MIN <= d1 <= PRISMATIC_MAX:
         raise ValueError(
@@ -113,25 +130,43 @@ def forward_kinematics(q, return_all=False):
             f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
         )
 
-    # Convert revolute angles to radians.
-    t2, t3, t4 = np.radians([t2, t3, t4])
+    theta2 = np.radians(q[1])
+    theta3 = np.radians(q[2])
+    theta4 = np.radians(q[3])
 
-    # Individual DH transformations.
-    T01 = dh_transform(0, 0, d1, 0)
+    # J1: Prismatic vertical lift
+    T01 = dh_transform(
+        a=0,
+        alpha=0,
+        d=d1,
+        theta=0
+    )
 
+    # J2: Revolute base rotation
     T12 = dh_transform(
-        0, np.pi / 2, 0, t2
+        a=0,
+        alpha=np.pi / 2,
+        d=0,
+        theta=theta2
     )
 
+    # J3: Revolute shoulder
     T23 = dh_transform(
-        LINK_3_LENGTH, 0, 0, t3
+        a=LINK_3_LENGTH,
+        alpha=0,
+        d=0,
+        theta=theta3
     )
 
+    # J4: Revolute elbow
     T34 = dh_transform(
-        LINK_4_LENGTH, 0, 0, t4
+        a=LINK_4_LENGTH,
+        alpha=0,
+        d=0,
+        theta=theta4
     )
 
-    # Cumulative transformations.
+    # Calculate cumulative transformations
     T02 = T01 @ T12
     T03 = T02 @ T23
     T04 = T03 @ T34
@@ -144,192 +179,241 @@ def forward_kinematics(q, return_all=False):
             "T04": T04
         }
 
-    return T04[:3, 3]
+    return T04[:3, 3].copy()
 
 
+# JOINT POSITION EXTRACTION
 
-def calculate_joint_positions(d1, theta2, theta3, theta4):
-    """Calculate positions using cumulative DH transformations."""
+def calculate_joint_positions(q):
+    """
+    Extract the base and four joint positions from the
+    cumulative DH transformation matrices.
 
-    frames = forward_kinematics(
-        [d1, theta2, theta3, theta4],
-        return_all=True
-    )
+    Returns:
+        List containing five XYZ coordinates:
+        robot base, J1, J2, J3 and J4.
+    """
 
-    positions = (
+    transformations = forward_kinematics(q, return_all=True)
+
+    joint_positions = [
         np.array([0.0, 0.0, 0.0]),
-        frames["T01"][:3, 3].copy(),
-        frames["T02"][:3, 3].copy(),
-        frames["T03"][:3, 3].copy(),
-        frames["T04"][:3, 3].copy()
-    )
+        transformations["T01"][:3, 3].copy(),
+        transformations["T02"][:3, 3].copy(),
+        transformations["T03"][:3, 3].copy(),
+        transformations["T04"][:3, 3].copy()
+    ]
 
-    return positions
+    return joint_positions
 
 
-
-# 4. SOLID LINK VISUALISATION
+# 3D LINK VISUALISATION
 
 def draw_link(ax, start, end, color, radius=LINK_RADIUS):
-    """Draw an individual solid cylindrical robot link."""
+    """
+    Draw a solid cylindrical link between two 3D points.
+    """
+
+    start = np.asarray(start, dtype=float)
+    end = np.asarray(end, dtype=float)
 
     direction = end - start
     length = np.linalg.norm(direction)
 
-    if length < 1e-9:
+    if length < 1e-10:
         return
 
     direction = direction / length
 
-    # Select a reference vector that is not parallel
-    # to the direction of the link.
-    reference = np.array([0.0, 1.0, 0.0])
+    reference = np.array([0.0, 0.0, 1.0])
 
-    if abs(np.dot(direction, reference)) > 0.95:
+    if abs(np.dot(direction, reference)) > 0.99:
         reference = np.array([1.0, 0.0, 0.0])
 
-    u = np.cross(direction, reference)
-    u = u / np.linalg.norm(u)
+    vector1 = np.cross(direction, reference)
+    vector1 = vector1 / np.linalg.norm(vector1)
 
-    v = np.cross(direction, u)
-    v = v / np.linalg.norm(v)
+    vector2 = np.cross(direction, vector1)
 
-    theta = np.linspace(0, 2 * np.pi, 32)
-    distance = np.linspace(0, length, 20)
+    angle = np.linspace(0, 2 * np.pi, 20)
+    distance = np.linspace(0, length, 2)
 
-    Theta, Distance = np.meshgrid(theta, distance)
+    angle_grid, distance_grid = np.meshgrid(angle, distance)
 
-    X = (
+    x = (
         start[0]
-        + Distance * direction[0]
-        + radius * np.cos(Theta) * u[0]
-        + radius * np.sin(Theta) * v[0]
+        + direction[0] * distance_grid
+        + radius * (
+            vector1[0] * np.cos(angle_grid)
+            + vector2[0] * np.sin(angle_grid)
+        )
     )
 
-    Y = (
+    y = (
         start[1]
-        + Distance * direction[1]
-        + radius * np.cos(Theta) * u[1]
-        + radius * np.sin(Theta) * v[1]
+        + direction[1] * distance_grid
+        + radius * (
+            vector1[1] * np.cos(angle_grid)
+            + vector2[1] * np.sin(angle_grid)
+        )
     )
 
-    Z = (
+    z = (
         start[2]
-        + Distance * direction[2]
-        + radius * np.cos(Theta) * u[2]
-        + radius * np.sin(Theta) * v[2]
+        + direction[2] * distance_grid
+        + radius * (
+            vector1[2] * np.cos(angle_grid)
+            + vector2[2] * np.sin(angle_grid)
+        )
     )
 
     ax.plot_surface(
-        X, Y, Z,
+        x, y, z,
         color=color,
-        shade=True,
-        linewidth=0,
-        antialiased=True
+        edgecolor="none",
+        shade=True
     )
 
 
 def draw_joint(ax, position, color, radius=JOINT_RADIUS):
-    """Draw a rounded spherical joint connection."""
+    """
+    Draw a spherical robot joint.
+    """
 
-    u = np.linspace(0, 2 * np.pi, 24)
+    position = np.asarray(position, dtype=float)
+
+    u = np.linspace(0, 2 * np.pi, 20)
     v = np.linspace(0, np.pi, 20)
 
-    X = position[0] + radius * np.outer(np.cos(u), np.sin(v))
-    Y = position[1] + radius * np.outer(np.sin(u), np.sin(v))
-    Z = position[2] + radius * np.outer(
-        np.ones_like(u), np.cos(v)
-    )
+    x = position[0] + radius * np.outer(np.cos(u), np.sin(v))
+    y = position[1] + radius * np.outer(np.sin(u), np.sin(v))
+    z = position[2] + radius * np.outer(np.ones_like(u), np.cos(v))
 
     ax.plot_surface(
-        X, Y, Z,
+        x, y, z,
         color=color,
-        shade=True,
-        linewidth=0,
-        antialiased=True
+        edgecolor="none",
+        shade=True
     )
 
 
 def draw_turret(ax, position):
-    """Draw the cylindrical base-yaw housing."""
+    """
+    Draw the cylindrical base turret of the manipulator.
+    """
 
-    lower = position - np.array([0, 0, TURRET_HEIGHT / 2])
-    upper = position + np.array([0, 0, TURRET_HEIGHT / 2])
+    position = np.asarray(position, dtype=float)
 
-    draw_link(
-        ax,
-        lower,
-        upper,
-        LINK_COLORS[1],
-        radius=TURRET_RADIUS
+    theta = np.linspace(0, 2 * np.pi, 30)
+    z = np.linspace(
+        position[2] - TURRET_HEIGHT / 2,
+        position[2] + TURRET_HEIGHT / 2,
+        2
+    )
+
+    theta_grid, z_grid = np.meshgrid(theta, z)
+
+    x = position[0] + TURRET_RADIUS * np.cos(theta_grid)
+    y = position[1] + TURRET_RADIUS * np.sin(theta_grid)
+
+    ax.plot_surface(
+        x, y, z_grid,
+        color="#555555",
+        edgecolor="none",
+        shade=True
     )
 
 
-# 5. ROBOT VISUALISATION
+# DISPLAY ROBOT
 
-def display_robot(d1, theta2, theta3, theta4):
+def display_robot(q):
+    """
+    Display the four-joint PRRR manipulator using solid
+    cylindrical links and spherical joints.
+    """
 
-    positions = calculate_joint_positions(
-        d1, theta2, theta3, theta4
-    )
+    positions = calculate_joint_positions(q)
 
-    fig = plt.figure(figsize=(11, 9))
+    fig = plt.figure(figsize=(10, 8))
     ax = fig.add_subplot(111, projection="3d")
 
-    # Joint 1: Vertical prismatic column.
-    base = np.array([0.0, 0.0, 0.0])
+    base = positions[0]
+    prismatic_joint = positions[1]
+    base_joint = positions[2]
+    shoulder_joint = positions[3]
+    elbow_joint = positions[4]
 
+    # Vertical prismatic lift
     draw_link(
         ax,
         base,
-        positions[1],
+        prismatic_joint,
         LINK_COLORS[0],
-        radius=LINK_RADIUS * 1.5
+        radius=LINK_RADIUS
     )
 
-    # Moving carriage at the top of the lift.
-    draw_joint(
-        ax,
-        positions[1],
-        LINK_COLORS[0],
-        radius=JOINT_RADIUS * 1.2
-    )
+    # Base turret
+    draw_turret(ax, base_joint)
 
-    # Joint 2: Base yaw housing.
-    draw_turret(ax, positions[2])
-
-    draw_joint(
-        ax,
-        positions[2],
-        LINK_COLORS[1]
-    )
-
-    # Joint 3: Shoulder arm.
+    # Shoulder link
     draw_link(
         ax,
-        positions[2],
-        positions[3],
+        base_joint,
+        shoulder_joint,
         LINK_COLORS[2]
     )
 
-    draw_joint(
-        ax,
-        positions[3],
-        LINK_COLORS[2]
-    )
-
-    # Joint 4: Elbow arm.
+    # Elbow link
     draw_link(
         ax,
-        positions[3],
-        positions[4],
+        shoulder_joint,
+        elbow_joint,
         LINK_COLORS[3]
     )
 
-    # No separate end-effector or fifth link.
+    # Joint spheres
+    draw_joint(ax, prismatic_joint, LINK_COLORS[0])
+    draw_joint(ax, base_joint, LINK_COLORS[1])
+    draw_joint(ax, shoulder_joint, LINK_COLORS[2])
+    draw_joint(ax, elbow_joint, LINK_COLORS[3])
 
-    # Plot formatting.
-    ax.set_title("Four-Joint PRRR Industrial Manipulator")
+    # Coordinate labels
+    ax.text(
+        *base,
+        " Base",
+        color="black"
+    )
+
+    ax.text(
+        *prismatic_joint,
+        " J1",
+        color="black"
+    )
+
+    ax.text(
+        *base_joint,
+        " J2",
+        color="black"
+    )
+
+    ax.text(
+        *shoulder_joint,
+        " J3",
+        color="black"
+    )
+
+    ax.text(
+        *elbow_joint,
+        " J4",
+        color="black"
+    )
+
+    # Plot configuration
+    ax.set_title(
+        "Four-Joint PRRR Industrial Manipulator",
+        fontsize=14,
+        pad=20
+    )
 
     ax.set_xlabel("X Position (m)")
     ax.set_ylabel("Y Position (m)")
@@ -339,44 +423,54 @@ def display_robot(d1, theta2, theta3, theta4):
     ax.set_ylim(-1.2, 1.2)
     ax.set_zlim(0, 1.8)
 
-    ax.set_box_aspect((1.5, 1.5, 1.8))
-
+    ax.set_box_aspect((1, 1, 1))
     ax.grid(True)
 
     plt.tight_layout()
     plt.show()
 
 
-# 6. MAIN PROGRAM
+# MAIN PROGRAM
 
 if __name__ == "__main__":
 
-    print("Four-Joint PRRR Industrial Manipulator")
-
-    q = [
-        PRISMATIC_EXTENSION,
-        JOINT_2_ANGLE,
-        JOINT_3_ANGLE,
-        JOINT_4_ANGLE
+    joint_values = [
+        INITIAL_EXTENSION,
+        INITIAL_BASE_ANGLE,
+        INITIAL_SHOULDER_ANGLE,
+        INITIAL_ELBOW_ANGLE
     ]
 
-    positions = calculate_joint_positions(*q)
+    print("\nINDUSTRIAL MANIPULATOR - FORWARD KINEMATICS")
+    print("=" * 50)
 
-    labels = [
+    print(f"Prismatic extension: {joint_values[0]:.3f} m")
+    print(f"Base rotation:       {joint_values[1]:.2f} degrees")
+    print(f"Shoulder rotation:   {joint_values[2]:.2f} degrees")
+    print(f"Elbow rotation:      {joint_values[3]:.2f} degrees")
+
+    joint_positions = calculate_joint_positions(joint_values)
+
+    print("\nJOINT POSITIONS")
+    print("=" * 50)
+
+    joint_names = [
         "Robot Base",
-        "Prismatic Lift",
-        "Base Yaw",
-        "Shoulder Joint",
-        "Elbow Joint / Final Link Position"
+        "Joint 1 - Prismatic",
+        "Joint 2 - Base",
+        "Joint 3 - Shoulder",
+        "Joint 4 - Elbow"
     ]
 
-    for label, position in zip(labels, positions):
-        print(f"{label}: {position}")
+    for name, position in zip(joint_names, joint_positions):
+        print(
+            f"{name}: "
+            f"X={position[0]:.4f}, "
+            f"Y={position[1]:.4f}, "
+            f"Z={position[2]:.4f}"
+        )
 
-    print("\nJoint Configuration:")
-    print(f"Prismatic extension: {q[0]} m")
-    print(f"Base yaw: {q[1]} degrees")
-    print(f"Shoulder angle: {q[2]} degrees")
-    print(f"Elbow angle: {q[3]} degrees")
+    print("\nFinal end position:")
+    print(forward_kinematics(joint_values))
 
-    display_robot(*q)
+    display_robot(joint_values)
