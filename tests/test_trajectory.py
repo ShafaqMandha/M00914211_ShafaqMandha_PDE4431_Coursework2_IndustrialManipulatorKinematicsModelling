@@ -1,6 +1,6 @@
 """
 PDE4431 Coursework 2
-Inverse Kinematics Tests
+Trajectory Planning Tests
 
 Name: Shafaq Mandha
 MISIS: M00914211
@@ -8,10 +8,9 @@ Module: PDE4431 Robot Manipulation
 Task: Coursework 2
 
 Description:
-Unit tests for the four-joint PRRR industrial manipulator.
-Tests cover inverse kinematics calculations, recovery of
-joint configurations, target position verification,
-workspace reachability and invalid target validation.
+Unit tests for smooth joint-space trajectory planning.
+Tests cover interpolation, trajectory generation,
+joint limits, endpoint configurations and invalid inputs.
 """
 
 import numpy as np
