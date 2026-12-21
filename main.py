@@ -314,6 +314,68 @@ def plan_joint_trajectory(start, end, num_points=100):
     return np.asarray(trajectory, dtype=float)
 
 
+# WORKSPACE ANALYSIS
+
+def calculate_workspace(num_samples, seed=None):
+    """Sample finite workspace points using valid random configurations."""
+
+    if isinstance(num_samples, bool) or not isinstance(
+        num_samples, (int, np.integer)
+    ):
+        raise ValueError("Number of workspace samples must be an integer.")
+
+    if num_samples <= 0:
+        raise ValueError("Number of workspace samples must be positive.")
+
+    rng = np.random.default_rng(seed)
+    points = []
+
+    for _ in range(num_samples):
+        configuration = np.array([
+            rng.uniform(PRISMATIC_MIN, PRISMATIC_MAX),
+            rng.uniform(BASE_MIN, BASE_MAX),
+            rng.uniform(SHOULDER_MIN, SHOULDER_MAX),
+            rng.uniform(ELBOW_MIN, ELBOW_MAX)
+        ])
+        points.append(forward_kinematics(configuration))
+
+    return np.asarray(points, dtype=float)
+
+
+def analyse_workspace(workspace):
+    """Calculate summary statistics for a three-dimensional workspace."""
+
+    try:
+        workspace = np.asarray(workspace, dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError("Workspace must contain numerical coordinates.")
+
+    if workspace.size == 0:
+        raise ValueError("Workspace data must not be empty.")
+
+    if workspace.shape[1:] != (3,) or workspace.ndim != 2:
+        raise ValueError("Workspace data must have shape (N, 3).")
+
+    if not np.all(np.isfinite(workspace)):
+        raise ValueError("Workspace coordinates must be finite.")
+
+    minimum = np.min(workspace, axis=0)
+    maximum = np.max(workspace, axis=0)
+    radial_reach = np.sqrt(
+        workspace[:, 0] ** 2 + workspace[:, 1] ** 2
+    )
+
+    return {
+        "minimum": minimum,
+        "maximum": maximum,
+        "x_range": maximum[0] - minimum[0],
+        "y_range": maximum[1] - minimum[1],
+        "z_range": maximum[2] - minimum[2],
+        "maximum_radial_reach": float(np.max(radial_reach)),
+        "sample_count": int(workspace.shape[0])
+    }
+
+
 # 3D LINK VISUALISATION
 
 def draw_link(ax, start, end, color, radius=LINK_RADIUS):
