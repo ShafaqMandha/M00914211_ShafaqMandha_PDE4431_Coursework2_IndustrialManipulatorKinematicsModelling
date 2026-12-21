@@ -7,9 +7,32 @@ MISIS: M00914211
 Module: PDE4431 Robot Manipulation
 Task: Coursework 2
 
+Description:
 Four-joint PRRR industrial manipulator using Denavit-Hartenberg
 parameters, forward kinematics, inverse kinematics, joint-space
-trajectory planning, workspace analysis and live 3D visualisation.
+trajectory planning and solid 3D visualisation.
+
+Configuration: PRRR (Prismatic Base, 3 Revolute Joints)
+
+Joint 1: Prismatic - Vertical Lift
+Joint 2: Revolute - Base Yaw
+Joint 3: Revolute - Shoulder Pitch
+Joint 4: Revolute - Elbow Pitch
+
+==============================================================================
+
+                  DENAVIT-HARTENBERG (DH) TABLE
+
+==============================================================================
+
+| Joint | Type                | theta       | d             | a     | alpha |
+|:-----:|:--------------------|:------------|:--------------|:------|:------|
+|   1   | Prismatic           | 0 deg       | q1 (0-1.2 m)  | 0     | 0 deg |
+|   2   | Revolute (Yaw)      | q2          | 0             | 0     | 90 deg|
+|   3   | Revolute (Shoulder) | q3          | 0             | 0.5 m | 0 deg |
+|   4   | Revolute (Elbow)    | q4          | 0             | 0.4 m | 0 deg |
+
+==============================================================================
 """
 
 import numpy as np
