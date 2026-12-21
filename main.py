@@ -324,6 +324,55 @@ def draw_turret(ax, position):
     )
 
 
+def draw_joint(ax, position, color, radius=JOINT_RADIUS):
+    """
+    Draw a spherical robot joint.
+    """
+
+    position = np.asarray(position, dtype=float)
+
+    u = np.linspace(0, 2 * np.pi, 20)
+    v = np.linspace(0, np.pi, 20)
+
+    x = position[0] + radius * np.outer(np.cos(u), np.sin(v))
+    y = position[1] + radius * np.outer(np.sin(u), np.sin(v))
+    z = position[2] + radius * np.outer(np.ones_like(u), np.cos(v))
+
+    ax.plot_surface(
+        x, y, z,
+        color=color,
+        edgecolor="none",
+        shade=True
+    )
+
+
+def draw_turret(ax, position):
+    """
+    Draw the cylindrical base turret of the manipulator.
+    """
+
+    position = np.asarray(position, dtype=float)
+
+    theta = np.linspace(0, 2 * np.pi, 30)
+    z = np.linspace(
+        position[2] - TURRET_HEIGHT / 2,
+        position[2] + TURRET_HEIGHT / 2,
+        2
+    )
+
+    theta_grid, z_grid = np.meshgrid(theta, z)
+
+    x = position[0] + TURRET_RADIUS * np.cos(theta_grid)
+    y = position[1] + TURRET_RADIUS * np.sin(theta_grid)
+
+    ax.plot_surface(
+        x, y, z_grid,
+        color="#555555",
+        edgecolor="none",
+        shade=True
+    )
+
+
 # DISPLAY ROBOT
 
 def display_robot(q):

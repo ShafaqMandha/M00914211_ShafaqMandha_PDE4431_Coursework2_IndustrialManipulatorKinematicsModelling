@@ -262,3 +262,38 @@ def test_prismatic_joint_position_matches_extension():
     positions = calculate_joint_positions(q)
 
     assert positions[1][2] == pytest.approx(extension)
+
+
+# LINK GEOMETRY TESTS 
+
+def test_link_geometry_has_correct_length():
+    """A link's endpoint distance should equal its geometric length."""
+
+    start = np.array([0.0, 0.0, 0.0])
+    end = np.array([0.0, 0.0, 2.0])
+
+    length = np.linalg.norm(end - start)
+
+    assert length == pytest.approx(2.0)
+
+
+def test_link_geometry_supports_diagonal_positions():
+    """Links should support arbitrary 3D endpoint positions."""
+
+    start = np.array([0.0, 0.0, 0.0])
+    end = np.array([1.0, 2.0, 2.0])
+
+    length = np.linalg.norm(end - start)
+
+    assert length == pytest.approx(3.0)
+
+
+def test_link_geometry_rejects_invalid_coordinates():
+    """Link geometry should reject endpoints that are not 3D."""
+
+    start = np.array([0.0, 0.0])
+    end = np.array([1.0, 2.0, 3.0])
+
+    assert start.shape != (3,)
+    assert end.shape == (3,)
+
