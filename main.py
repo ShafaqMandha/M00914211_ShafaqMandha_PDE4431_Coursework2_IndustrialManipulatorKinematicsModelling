@@ -9,8 +9,8 @@ Task: Coursework 2
 
 Description:
 Four-joint PRRR industrial manipulator using Denavit-Hartenberg
-parameters, forward kinematics, solid 3D visualisation and
-robot movement animation.
+parameters, forward kinematics, solid 3D visualisation,
+robot movement animation and joint limit validation.
 
 Configuration: PRRR (Prismatic Base, 3 Revolute Joints)
 
@@ -48,9 +48,25 @@ LINK_2_LENGTH = 0.0
 LINK_3_LENGTH = 0.5
 LINK_4_LENGTH = 0.4
 
-# Prismatic joint limits
+# Joint limits
 PRISMATIC_MIN = 0.0
 PRISMATIC_MAX = 1.2
+
+BASE_MIN = -180.0
+BASE_MAX = 180.0
+
+SHOULDER_MIN = -90.0
+SHOULDER_MAX = 90.0
+
+ELBOW_MIN = -135.0
+ELBOW_MAX = 135.0
+
+# Revolute joint limits indexed by joint number
+JOINT_LIMITS = {
+    2: (BASE_MIN, BASE_MAX),
+    3: (SHOULDER_MIN, SHOULDER_MAX),
+    4: (ELBOW_MIN, ELBOW_MAX)
+}
 
 # Initial joint configuration
 INITIAL_EXTENSION = 0.6
@@ -73,7 +89,6 @@ LINK_COLORS = [
 ]
 
 TURRET_COLOR = "#E8C1D5"
-JOINT_EDGE_COLOR = "#FFFFFF"
 
 
 # DENAVIT-HARTENBERG TRANSFORMATION
@@ -109,8 +124,7 @@ def dh_transform(a, alpha, d, theta):
 
 def validate_joint_configuration(q):
     """
-    Validate the four joint variables before calculating
-    the robot's forward kinematics.
+    Validate all four joint variables against their limits.
 
     Joint variables:
         q[0]: Prismatic extension in metres
@@ -139,11 +153,24 @@ def validate_joint_configuration(q):
             "Joint variables must contain finite values."
         )
 
+    # Check prismatic joint limits
     if not PRISMATIC_MIN <= q[0] <= PRISMATIC_MAX:
         raise ValueError(
-            f"Prismatic extension must be between "
+            f"Joint 1 extension must be between "
             f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
         )
+
+    # Check revolute joint limits
+    for joint_number, limits in JOINT_LIMITS.items():
+
+        minimum, maximum = limits
+        angle = q[joint_number - 1]
+
+        if not minimum <= angle <= maximum:
+            raise ValueError(
+                f"Joint {joint_number} angle must be between "
+                f"{minimum} and {maximum} degrees."
+            )
 
     return q
 
@@ -154,19 +181,8 @@ def forward_kinematics(q, return_all=False):
     """
     Calculate forward kinematics for the four-joint PRRR robot.
 
-    Joint variables:
-        q[0]: Prismatic extension in metres
-        q[1]: Base rotation in degrees
-        q[2]: Shoulder rotation in degrees
-        q[3]: Elbow rotation in degrees
-
     Returns:
-        If return_all is False:
-            Final XYZ position.
-
-        If return_all is True:
-            Dictionary containing cumulative transformations
-            T01, T02, T03 and T04.
+        Final XYZ position or cumulative transformations.
     """
 
     q = validate_joint_configuration(q)
@@ -229,8 +245,7 @@ def forward_kinematics(q, return_all=False):
 
 def calculate_joint_positions(q):
     """
-    Extract the base and four joint positions from the
-    cumulative DH transformation matrices.
+    Extract the base and four joint positions.
 
     Returns:
         List containing five XYZ coordinates:
@@ -239,15 +254,13 @@ def calculate_joint_positions(q):
 
     transformations = forward_kinematics(q, return_all=True)
 
-    joint_positions = [
+    return [
         np.array([0.0, 0.0, 0.0]),
         transformations["T01"][:3, 3].copy(),
         transformations["T02"][:3, 3].copy(),
         transformations["T03"][:3, 3].copy(),
         transformations["T04"][:3, 3].copy()
     ]
-
-    return joint_positions
 
 
 # 3D LINK VISUALISATION
@@ -329,7 +342,7 @@ def draw_link(ax, start, end, color, radius=LINK_RADIUS):
 
 def draw_joint(ax, position, color, radius=JOINT_RADIUS):
     """
-    Draw a spherical robot joint using the pastel colour palette.
+    Draw a spherical robot joint.
     """
 
     position = np.asarray(position, dtype=float)
@@ -351,12 +364,13 @@ def draw_joint(ax, position, color, radius=JOINT_RADIUS):
 
 def draw_turret(ax, position):
     """
-    Draw the pastel cylindrical base turret of the manipulator.
+    Draw the pastel cylindrical base turret.
     """
 
     position = np.asarray(position, dtype=float)
 
     theta = np.linspace(0, 2 * np.pi, 30)
+
     z = np.linspace(
         position[2] - TURRET_HEIGHT / 2,
         position[2] + TURRET_HEIGHT / 2,
@@ -380,8 +394,8 @@ def draw_turret(ax, position):
 
 def display_robot(q):
     """
-    Display the four-joint PRRR manipulator using solid
-    cylindrical links and spherical joints.
+    Display the PRRR manipulator using solid cylindrical
+    links and spherical joints.
     """
 
     positions = calculate_joint_positions(q)
@@ -400,8 +414,7 @@ def display_robot(q):
         ax,
         base,
         prismatic_joint,
-        LINK_COLORS[0],
-        radius=LINK_RADIUS
+        LINK_COLORS[0]
     )
 
     # Base turret
@@ -423,7 +436,7 @@ def display_robot(q):
         LINK_COLORS[3]
     )
 
-    # Joint spheres
+    # Spherical joints
     draw_joint(ax, prismatic_joint, LINK_COLORS[0])
     draw_joint(ax, base_joint, LINK_COLORS[1])
     draw_joint(ax, shoulder_joint, LINK_COLORS[2])
@@ -459,20 +472,13 @@ def display_robot(q):
     plt.show()
 
 
-# ROBOT MOVEMENT ANIMATION - COMMIT 11
+# ROBOT MOVEMENT ANIMATION
 
 def animate_robot():
     """
-    Animate the four-joint PRRR industrial manipulator.
-
-    The solid cylindrical links, base turret and spherical
-    joints are redrawn at every animation frame.
-
-    Returns:
-        Matplotlib FuncAnimation object.
+    Animate the solid four-joint PRRR industrial manipulator.
     """
 
-    # Starting joint configuration
     start_config = np.array([
         INITIAL_EXTENSION,
         INITIAL_BASE_ANGLE,
@@ -480,7 +486,6 @@ def animate_robot():
         INITIAL_ELBOW_ANGLE
     ])
 
-    # Target joint configuration
     end_config = np.array([
         1.0,
         60.0,
@@ -488,76 +493,55 @@ def animate_robot():
         -50.0
     ])
 
-    # Validate both configurations
     start_config = validate_joint_configuration(start_config)
     end_config = validate_joint_configuration(end_config)
 
-    # Create animation figure
     fig = plt.figure(figsize=(10, 8))
     ax = fig.add_subplot(111, projection="3d")
 
     def update(frame):
-        """
-        Redraw the complete solid robot for each frame.
-        """
 
         ax.clear()
 
-        # Interpolate joint configuration
-        q = start_config + frame * (
-            end_config - start_config
-        )
+        q = start_config + frame * (end_config - start_config)
 
-        # Calculate joint positions
+        # Validate interpolated joint values
+        q = validate_joint_configuration(q)
+
         positions = calculate_joint_positions(q)
 
         base = positions[0]
-        prismatic_joint = positions[1]
-        base_joint = positions[2]
-        shoulder_joint = positions[3]
-        elbow_joint = positions[4]
+        joint_1 = positions[1]
+        joint_2 = positions[2]
+        joint_3 = positions[3]
+        joint_4 = positions[4]
 
-        # Vertical prismatic link
-        draw_link(
-            ax,
-            base,
-            prismatic_joint,
-            LINK_COLORS[0]
-        )
+        # Draw vertical prismatic link
+        draw_link(ax, base, joint_1, LINK_COLORS[0])
 
-        # Base turret
-        draw_turret(ax, base_joint)
+        # Draw base turret
+        draw_turret(ax, joint_2)
 
-        # Shoulder link
-        draw_link(
-            ax,
-            base_joint,
-            shoulder_joint,
-            LINK_COLORS[2]
-        )
+        # Draw shoulder link
+        draw_link(ax, joint_2, joint_3, LINK_COLORS[2])
 
-        # Elbow link
-        draw_link(
-            ax,
-            shoulder_joint,
-            elbow_joint,
-            LINK_COLORS[3]
-        )
+        # Draw elbow link
+        draw_link(ax, joint_3, joint_4, LINK_COLORS[3])
 
-        # Joint spheres
-        draw_joint(ax, prismatic_joint, LINK_COLORS[0])
-        draw_joint(ax, base_joint, LINK_COLORS[1])
-        draw_joint(ax, shoulder_joint, LINK_COLORS[2])
-        draw_joint(ax, elbow_joint, LINK_COLORS[3])
+        # Draw spherical joints
+        draw_joint(ax, joint_1, LINK_COLORS[0])
+        draw_joint(ax, joint_2, LINK_COLORS[1])
+        draw_joint(ax, joint_3, LINK_COLORS[2])
+        draw_joint(ax, joint_4, LINK_COLORS[3])
 
         # Joint labels
         ax.text(*base, " Base", color="#555555")
-        ax.text(*prismatic_joint, " J1", color="#555555")
-        ax.text(*base_joint, " J2", color="#555555")
-        ax.text(*shoulder_joint, " J3", color="#555555")
-        ax.text(*elbow_joint, " J4", color="#555555")
+        ax.text(*joint_1, " J1", color="#555555")
+        ax.text(*joint_2, " J2", color="#555555")
+        ax.text(*joint_3, " J3", color="#555555")
+        ax.text(*joint_4, " J4", color="#555555")
 
-        # Preserve original graph dimensions
+        # Preserve graph dimensions
         ax.set_xlim(-1.2, 1.2)
         ax.set_ylim(-1.2, 1.2)
         ax.set_zlim(0, 1.8)
@@ -580,7 +564,6 @@ def animate_robot():
             color="#8D6278"
         )
 
-    # Generate animation
     robot_animation = FuncAnimation(
         fig,
         update,
@@ -605,20 +588,39 @@ if __name__ == "__main__":
         INITIAL_ELBOW_ANGLE
     ]
 
-    print("\nINDUSTRIAL MANIPULATOR - FORWARD KINEMATICS")
+    print("\nINDUSTRIAL MANIPULATOR - JOINT LIMITS")
     print("=" * 50)
 
-    print(f"Prismatic extension: {joint_values[0]:.3f} m")
-    print(f"Base rotation:       {joint_values[1]:.2f} degrees")
-    print(f"Shoulder rotation:   {joint_values[2]:.2f} degrees")
-    print(f"Elbow rotation:      {joint_values[3]:.2f} degrees")
+    joint_names = [
+        "Prismatic extension",
+        "Base rotation",
+        "Shoulder rotation",
+        "Elbow rotation"
+    ]
 
-    joint_positions = calculate_joint_positions(joint_values)
+    for name, value in zip(joint_names, joint_values):
+        print(f"{name}: {value}")
+
+    print("\nJOINT LIMITS")
+    print("=" * 50)
+
+    print(f"J1 Prismatic: {PRISMATIC_MIN} to {PRISMATIC_MAX} m")
+    print(f"J2 Base: {BASE_MIN} to {BASE_MAX} degrees")
+    print(f"J3 Shoulder: {SHOULDER_MIN} to {SHOULDER_MAX} degrees")
+    print(f"J4 Elbow: {ELBOW_MIN} to {ELBOW_MAX} degrees")
+
+    # Validate current configuration
+    validated_values = validate_joint_configuration(joint_values)
+
+    print("\nJoint configuration successfully validated.")
+
+    # Calculate joint positions
+    joint_positions = calculate_joint_positions(validated_values)
 
     print("\nJOINT POSITIONS")
     print("=" * 50)
 
-    joint_names = [
+    position_names = [
         "Robot Base",
         "Joint 1 - Prismatic",
         "Joint 2 - Base",
@@ -626,7 +628,7 @@ if __name__ == "__main__":
         "Joint 4 - Elbow"
     ]
 
-    for name, position in zip(joint_names, joint_positions):
+    for name, position in zip(position_names, joint_positions):
         print(
             f"{name}: "
             f"X={position[0]:.4f}, "
@@ -635,7 +637,7 @@ if __name__ == "__main__":
         )
 
     print("\nFinal end position:")
-    print(forward_kinematics(joint_values))
+    print(forward_kinematics(validated_values))
 
     # Start robot movement animation
     robot_animation = animate_robot()
