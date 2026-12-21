@@ -19,7 +19,9 @@ Joint 3: Revolute - Shoulder Pitch
 Joint 4: Revolute - Elbow Pitch
 
 ==============================================================================
+
                   DENAVIT-HARTENBERG (DH) TABLE
+
 ==============================================================================
 
 | Joint | Type                | theta       | d             | a     | alpha |
@@ -98,6 +100,49 @@ def dh_transform(a, alpha, d, theta):
     ], dtype=float)
 
 
+# JOINT CONFIGURATION VALIDATION
+
+def validate_joint_configuration(q):
+    """
+    Validate the four joint variables before calculating
+    the robot's forward kinematics.
+
+    Joint variables:
+        q[0]: Prismatic extension in metres
+        q[1]: Base rotation in degrees
+        q[2]: Shoulder rotation in degrees
+        q[3]: Elbow rotation in degrees
+
+    Returns:
+        Validated NumPy array containing four joint variables.
+    """
+
+    try:
+        q = np.asarray(q, dtype=float)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "Joint variables must contain numerical values."
+        )
+
+    if q.shape != (4,):
+        raise ValueError(
+            "The robot requires exactly four joint variables."
+        )
+
+    if not np.all(np.isfinite(q)):
+        raise ValueError(
+            "Joint variables must contain finite values."
+        )
+
+    if not PRISMATIC_MIN <= q[0] <= PRISMATIC_MAX:
+        raise ValueError(
+            f"Prismatic extension must be between "
+            f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
+        )
+
+    return q
+
+
 # FORWARD KINEMATICS
 
 def forward_kinematics(q, return_all=False):
@@ -119,16 +164,9 @@ def forward_kinematics(q, return_all=False):
             T01, T02, T03 and T04.
     """
 
-    if len(q) != 4:
-        raise ValueError("The robot requires exactly four joint variables.")
+    q = validate_joint_configuration(q)
 
-    d1 = float(q[0])
-
-    if not PRISMATIC_MIN <= d1 <= PRISMATIC_MAX:
-        raise ValueError(
-            f"Prismatic extension must be between "
-            f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
-        )
+    d1 = q[0]
 
     theta2 = np.radians(q[1])
     theta3 = np.radians(q[2])
@@ -217,6 +255,15 @@ def draw_link(ax, start, end, color, radius=LINK_RADIUS):
     start = np.asarray(start, dtype=float)
     end = np.asarray(end, dtype=float)
 
+    if start.shape != (3,) or end.shape != (3,):
+        raise ValueError("Link endpoints must be 3D coordinates.")
+
+    if not np.all(np.isfinite(start)) or not np.all(np.isfinite(end)):
+        raise ValueError("Link endpoints must contain finite values.")
+
+    if radius <= 0:
+        raise ValueError("Link radius must be positive.")
+
     direction = end - start
     length = np.linalg.norm(direction)
 
@@ -235,8 +282,8 @@ def draw_link(ax, start, end, color, radius=LINK_RADIUS):
 
     vector2 = np.cross(direction, vector1)
 
-    angle = np.linspace(0, 2 * np.pi, 20)
-    distance = np.linspace(0, length, 2)
+    angle = np.linspace(0, 2 * np.pi, 30)
+    distance = np.linspace(0, length, 10)
 
     angle_grid, distance_grid = np.meshgrid(angle, distance)
 
@@ -270,55 +317,6 @@ def draw_link(ax, start, end, color, radius=LINK_RADIUS):
     ax.plot_surface(
         x, y, z,
         color=color,
-        edgecolor="none",
-        shade=True
-    )
-
-
-def draw_joint(ax, position, color, radius=JOINT_RADIUS):
-    """
-    Draw a spherical robot joint.
-    """
-
-    position = np.asarray(position, dtype=float)
-
-    u = np.linspace(0, 2 * np.pi, 20)
-    v = np.linspace(0, np.pi, 20)
-
-    x = position[0] + radius * np.outer(np.cos(u), np.sin(v))
-    y = position[1] + radius * np.outer(np.sin(u), np.sin(v))
-    z = position[2] + radius * np.outer(np.ones_like(u), np.cos(v))
-
-    ax.plot_surface(
-        x, y, z,
-        color=color,
-        edgecolor="none",
-        shade=True
-    )
-
-
-def draw_turret(ax, position):
-    """
-    Draw the cylindrical base turret of the manipulator.
-    """
-
-    position = np.asarray(position, dtype=float)
-
-    theta = np.linspace(0, 2 * np.pi, 30)
-    z = np.linspace(
-        position[2] - TURRET_HEIGHT / 2,
-        position[2] + TURRET_HEIGHT / 2,
-        2
-    )
-
-    theta_grid, z_grid = np.meshgrid(theta, z)
-
-    x = position[0] + TURRET_RADIUS * np.cos(theta_grid)
-    y = position[1] + TURRET_RADIUS * np.sin(theta_grid)
-
-    ax.plot_surface(
-        x, y, z_grid,
-        color="#555555",
         edgecolor="none",
         shade=True
     )
@@ -523,3 +521,4 @@ if __name__ == "__main__":
     print(forward_kinematics(joint_values))
 
     display_robot(joint_values)
+

@@ -1,4 +1,3 @@
-
 import numpy as np
 import pytest
 
@@ -6,8 +5,12 @@ from main import (
     dh_transform,
     forward_kinematics,
     calculate_joint_positions,
+    validate_joint_configuration,
+    draw_link,
     PRISMATIC_MIN,
     PRISMATIC_MAX,
+    LINK_1_LENGTH,
+    LINK_2_LENGTH,
     LINK_3_LENGTH,
     LINK_4_LENGTH
 )
@@ -100,6 +103,35 @@ def test_prismatic_joint_limits():
 
 # LINK LENGTH TESTS
 
+def test_prismatic_link_length():
+    """The vertical lift length should equal the prismatic extension."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    link_length = np.linalg.norm(
+        positions[1] - positions[0]
+    )
+
+    assert link_length == pytest.approx(q[0])
+    assert link_length <= LINK_1_LENGTH
+
+
+def test_base_connection_link_length():
+    """The base yaw connection should have zero DH link length."""
+
+    q = [0.6, 30, 20, -25]
+
+    positions = calculate_joint_positions(q)
+
+    link_length = np.linalg.norm(
+        positions[2] - positions[1]
+    )
+
+    assert link_length == pytest.approx(LINK_2_LENGTH)
+
+
 def test_shoulder_link_length():
     """Shoulder link length should match its DH parameter."""
 
@@ -185,13 +217,18 @@ def test_cumulative_transformation_order():
     frames = forward_kinematics(q, return_all=True)
 
     np.testing.assert_array_almost_equal(
-        frames["T02"] @ np.linalg.inv(frames["T01"]),
-        frames["T02"] @ np.linalg.inv(frames["T01"])
+        np.linalg.inv(frames["T01"]) @ frames["T02"],
+        dh_transform(0, np.pi / 2, 0, np.radians(q[1]))
     )
 
-    assert np.allclose(
-        frames["T01"] @ np.linalg.inv(frames["T01"]),
-        np.eye(4)
+    np.testing.assert_array_almost_equal(
+        np.linalg.inv(frames["T02"]) @ frames["T03"],
+        dh_transform(LINK_3_LENGTH, 0, 0, np.radians(q[2]))
+    )
+
+    np.testing.assert_array_almost_equal(
+        np.linalg.inv(frames["T03"]) @ frames["T04"],
+        dh_transform(LINK_4_LENGTH, 0, 0, np.radians(q[3]))
     )
 
 
@@ -225,7 +262,7 @@ def test_final_transformation_is_homogeneous():
     )
 
 
-# JOINT POSITION TESTS 
+# JOINT POSITION TESTS
 
 def test_joint_positions_returns_five_coordinates():
     """The robot should return its base and four joint positions."""
@@ -264,7 +301,7 @@ def test_prismatic_joint_position_matches_extension():
     assert positions[1][2] == pytest.approx(extension)
 
 
-# LINK GEOMETRY TESTS 
+# LINK GEOMETRY TESTS
 
 def test_link_geometry_has_correct_length():
     """A link's endpoint distance should equal its geometric length."""
@@ -291,9 +328,60 @@ def test_link_geometry_supports_diagonal_positions():
 def test_link_geometry_rejects_invalid_coordinates():
     """Link geometry should reject endpoints that are not 3D."""
 
+    class MockAxis:
+        def plot_surface(self, *args, **kwargs):
+            pass
+
     start = np.array([0.0, 0.0])
     end = np.array([1.0, 2.0, 3.0])
 
-    assert start.shape != (3,)
-    assert end.shape == (3,)
+    with pytest.raises(ValueError):
+        draw_link(
+            MockAxis(),
+            start,
+            end,
+            "blue"
+        )
+
+
+# JOINT CONFIGURATION VALIDATION TESTS - COMMIT 10
+
+def test_valid_joint_configuration():
+    """A valid four-joint configuration should be accepted."""
+
+    q = [0.6, 30, 20, -25]
+
+    result = validate_joint_configuration(q)
+
+    assert len(result) == 4
+
+    np.testing.assert_array_equal(
+        result,
+        q
+    )
+
+
+def test_joint_configuration_rejects_wrong_number_of_values():
+    """Configurations must contain exactly four joint variables."""
+
+    with pytest.raises(ValueError):
+        validate_joint_configuration([0.6, 30, 20])
+
+
+def test_joint_configuration_rejects_non_numeric_values():
+    """Joint variables must be numerical."""
+
+    with pytest.raises(ValueError):
+        validate_joint_configuration([0.6, 30, "invalid", -25])
+
+
+def test_joint_configuration_rejects_non_finite_values():
+    """Joint variables cannot contain NaN or infinity."""
+
+    with pytest.raises(ValueError):
+        validate_joint_configuration([0.6, 30, np.nan, -25])
+
+    with pytest.raises(ValueError):
+        validate_joint_configuration([0.6, 30, np.inf, -25])
+
 
