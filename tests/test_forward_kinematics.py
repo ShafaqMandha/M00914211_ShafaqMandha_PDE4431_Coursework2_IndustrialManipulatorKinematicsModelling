@@ -400,5 +400,3 @@ def test_joint_configuration_rejects_non_finite_values():
 
     with pytest.raises(ValueError):
         validate_joint_configuration([0.6, 30, np.inf, -25])
-
-
