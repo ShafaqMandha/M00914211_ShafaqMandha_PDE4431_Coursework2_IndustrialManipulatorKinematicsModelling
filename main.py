@@ -299,16 +299,28 @@ def calculate_joint_positions(q):
 
 
 # ==============================================================================
-# TRAJECTORY PLANNING
+# QUINTIC TRAJECTORY INTERPOLATION & TRAJECTORY PLANNING
 # ==============================================================================
 
 def smoothstep(t):
-    """Calculate cubic smoothstep interpolation."""
+    """
+    Calculate quintic smoothstep interpolation.
+
+    Provides zero velocity and acceleration at both endpoints.
+    """
+
+    try:
+        t = float(t)
+    except (TypeError, ValueError):
+        raise ValueError("Interpolation value must be numerical.")
+
+    if not np.isfinite(t):
+        raise ValueError("Interpolation value must be finite.")
 
     if not 0.0 <= t <= 1.0:
         raise ValueError("Interpolation value must be between 0 and 1.")
 
-    return 3 * t ** 2 - 2 * t ** 3
+    return 10 * t**3 - 15 * t**4 + 6 * t**5
 
 
 def plan_joint_trajectory(start, end, num_points=100):
@@ -325,7 +337,11 @@ def plan_joint_trajectory(start, end, num_points=100):
     if num_points < 2:
         raise ValueError("At least two trajectory points are required.")
 
-    time_values = np.linspace(0.0, 1.0, num_points)
+    normalized_time = np.linspace(0.0, 1.0, num_points)
+    time_values = (
+        0.5
+        - 0.5 * np.cos(np.pi * normalized_time)
+    )
 
     trajectory = []
 
