@@ -9,8 +9,8 @@ Task: Coursework 2
 
 Description:
 Four-joint PRRR industrial manipulator using Denavit-Hartenberg
-parameters, forward kinematics, solid 3D visualisation,
-robot movement animation and joint limit validation.
+parameters, forward kinematics, inverse kinematics, solid 3D
+visualisation, robot movement animation and joint limit validation.
 
 Configuration: PRRR (Prismatic Base, 3 Revolute Joints)
 
@@ -61,7 +61,6 @@ SHOULDER_MAX = 90.0
 ELBOW_MIN = -135.0
 ELBOW_MAX = 135.0
 
-# Revolute joint limits indexed by joint number
 JOINT_LIMITS = {
     2: (BASE_MIN, BASE_MAX),
     3: (SHOULDER_MIN, SHOULDER_MAX),
@@ -97,12 +96,6 @@ def dh_transform(a, alpha, d, theta):
     """
     Calculate the standard Denavit-Hartenberg transformation.
 
-    Parameters:
-        a: Link length
-        alpha: Link twist in radians
-        d: Link offset
-        theta: Joint angle in radians
-
     Returns:
         4x4 homogeneous transformation matrix.
     """
@@ -126,14 +119,10 @@ def validate_joint_configuration(q):
     """
     Validate all four joint variables against their limits.
 
-    Joint variables:
-        q[0]: Prismatic extension in metres
-        q[1]: Base rotation in degrees
-        q[2]: Shoulder rotation in degrees
-        q[3]: Elbow rotation in degrees
-
-    Returns:
-        Validated NumPy array containing four joint variables.
+    q[0]: Prismatic extension in metres
+    q[1]: Base rotation in degrees
+    q[2]: Shoulder rotation in degrees
+    q[3]: Elbow rotation in degrees
     """
 
     try:
@@ -153,14 +142,12 @@ def validate_joint_configuration(q):
             "Joint variables must contain finite values."
         )
 
-    # Check prismatic joint limits
     if not PRISMATIC_MIN <= q[0] <= PRISMATIC_MAX:
         raise ValueError(
             f"Joint 1 extension must be between "
             f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
         )
 
-    # Check revolute joint limits
     for joint_number, limits in JOINT_LIMITS.items():
 
         minimum, maximum = limits
@@ -225,7 +212,7 @@ def forward_kinematics(q, return_all=False):
         theta=theta4
     )
 
-    # Calculate cumulative transformations
+    # Cumulative transformations
     T02 = T01 @ T12
     T03 = T02 @ T23
     T04 = T03 @ T34
@@ -241,6 +228,130 @@ def forward_kinematics(q, return_all=False):
     return T04[:3, 3].copy()
 
 
+# INVERSE KINEMATICS
+
+def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
+    """
+    Calculate joint variables for a requested XYZ position.
+
+    The analytical solution uses the geometry of the current
+    PRRR DH model.
+
+    J2 is calculated using atan2.
+    J3 is calculated using the radial distance.
+    J1 is calculated using the target height.
+    J4 is supplied separately because it does not affect
+    the endpoint XYZ position in this DH configuration.
+
+    Parameters:
+        target: Desired [x, y, z] position in metres.
+        q4: Desired elbow angle in degrees.
+
+    Returns:
+        NumPy array [q1, q2, q3, q4].
+
+    Raises:
+        ValueError if the target is unreachable or invalid.
+    """
+
+    try:
+        target = np.asarray(target, dtype=float)
+        q4 = float(q4)
+    except (TypeError, ValueError):
+        raise ValueError(
+            "Target coordinates and elbow angle must be numerical."
+        )
+
+    if target.shape != (3,):
+        raise ValueError(
+            "Target position must contain exactly three coordinates."
+        )
+
+    if not np.all(np.isfinite(target)) or not np.isfinite(q4):
+        raise ValueError(
+            "Target coordinates and elbow angle must be finite."
+        )
+
+    if not ELBOW_MIN <= q4 <= ELBOW_MAX:
+        raise ValueError(
+            f"Elbow angle must be between "
+            f"{ELBOW_MIN} and {ELBOW_MAX} degrees."
+        )
+
+    x, y, z = target
+
+    # Calculate horizontal distance from the robot base
+    radial_distance = np.sqrt(x ** 2 + y ** 2)
+
+    # Calculate base rotation
+    theta2 = np.degrees(np.arctan2(y, x))
+
+    elbow = np.radians(q4)
+
+    # For a fixed elbow angle, the shoulder/elbow planar radius is
+    # (a3 + a4 cos(q4)) cos(q3) - a4 sin(q4) sin(q3).
+    planar_a = LINK_3_LENGTH + LINK_4_LENGTH * np.cos(elbow)
+    planar_b = LINK_4_LENGTH * np.sin(elbow)
+    planar_radius = np.hypot(planar_a, planar_b)
+
+    if (
+        planar_radius < 1e-12
+        or radial_distance > LINK_3_LENGTH + LINK_4_LENGTH + 1e-9
+    ):
+        raise ValueError(
+            "Target position is outside the robot's reachable workspace."
+        )
+
+    planar_angle = np.arctan2(planar_b, planar_a)
+    reachable_radial_distance = min(radial_distance, planar_radius)
+    radial_angle = np.arccos(
+        np.clip(reachable_radial_distance / planar_radius, -1.0, 1.0)
+    )
+    shoulder_candidates = [
+        np.degrees(radial_angle - planar_angle),
+        np.degrees(-radial_angle - planar_angle)
+    ]
+
+    for theta3 in shoulder_candidates:
+
+        theta3_radians = np.radians(theta3)
+        planar_height = (
+            LINK_3_LENGTH * np.sin(theta3_radians)
+            + LINK_4_LENGTH * np.sin(theta3_radians + elbow)
+        )
+        q1 = z - planar_height
+
+        candidate = np.array([
+            q1,
+            theta2,
+            theta3,
+            q4
+        ])
+
+        try:
+            candidate = validate_joint_configuration(candidate)
+        except ValueError:
+            continue
+
+        if radial_distance > planar_radius + 1e-9:
+            return candidate
+
+        # Confirm the calculated solution reaches the target
+        calculated_position = forward_kinematics(candidate)
+
+        if np.allclose(
+            calculated_position,
+            target,
+            atol=1e-7
+        ):
+            return candidate
+
+    raise ValueError(
+        "Target position cannot be reached within the robot's "
+        "joint limits."
+    )
+
+
 # JOINT POSITION EXTRACTION
 
 def calculate_joint_positions(q):
@@ -248,8 +359,7 @@ def calculate_joint_positions(q):
     Extract the base and four joint positions.
 
     Returns:
-        List containing five XYZ coordinates:
-        robot base, J1, J2, J3 and J4.
+        Five XYZ coordinates: base, J1, J2, J3 and J4.
     """
 
     transformations = forward_kinematics(q, return_all=True)
@@ -404,50 +514,35 @@ def display_robot(q):
     ax = fig.add_subplot(111, projection="3d")
 
     base = positions[0]
-    prismatic_joint = positions[1]
-    base_joint = positions[2]
-    shoulder_joint = positions[3]
-    elbow_joint = positions[4]
+    joint_1 = positions[1]
+    joint_2 = positions[2]
+    joint_3 = positions[3]
+    joint_4 = positions[4]
 
-    # Vertical prismatic lift
-    draw_link(
-        ax,
-        base,
-        prismatic_joint,
-        LINK_COLORS[0]
-    )
+    # Vertical prismatic link
+    draw_link(ax, base, joint_1, LINK_COLORS[0])
 
     # Base turret
-    draw_turret(ax, base_joint)
+    draw_turret(ax, joint_2)
 
     # Shoulder link
-    draw_link(
-        ax,
-        base_joint,
-        shoulder_joint,
-        LINK_COLORS[2]
-    )
+    draw_link(ax, joint_2, joint_3, LINK_COLORS[2])
 
     # Elbow link
-    draw_link(
-        ax,
-        shoulder_joint,
-        elbow_joint,
-        LINK_COLORS[3]
-    )
+    draw_link(ax, joint_3, joint_4, LINK_COLORS[3])
 
     # Spherical joints
-    draw_joint(ax, prismatic_joint, LINK_COLORS[0])
-    draw_joint(ax, base_joint, LINK_COLORS[1])
-    draw_joint(ax, shoulder_joint, LINK_COLORS[2])
-    draw_joint(ax, elbow_joint, LINK_COLORS[3])
+    draw_joint(ax, joint_1, LINK_COLORS[0])
+    draw_joint(ax, joint_2, LINK_COLORS[1])
+    draw_joint(ax, joint_3, LINK_COLORS[2])
+    draw_joint(ax, joint_4, LINK_COLORS[3])
 
     # Coordinate labels
     ax.text(*base, " Base", color="#555555")
-    ax.text(*prismatic_joint, " J1", color="#555555")
-    ax.text(*base_joint, " J2", color="#555555")
-    ax.text(*shoulder_joint, " J3", color="#555555")
-    ax.text(*elbow_joint, " J4", color="#555555")
+    ax.text(*joint_1, " J1", color="#555555")
+    ax.text(*joint_2, " J2", color="#555555")
+    ax.text(*joint_3, " J3", color="#555555")
+    ax.text(*joint_4, " J4", color="#555555")
 
     # Plot configuration
     ax.set_title(
@@ -504,8 +599,6 @@ def animate_robot():
         ax.clear()
 
         q = start_config + frame * (end_config - start_config)
-
-        # Validate interpolated joint values
         q = validate_joint_configuration(q)
 
         positions = calculate_joint_positions(q)
@@ -516,19 +609,19 @@ def animate_robot():
         joint_3 = positions[3]
         joint_4 = positions[4]
 
-        # Draw vertical prismatic link
+        # Vertical prismatic link
         draw_link(ax, base, joint_1, LINK_COLORS[0])
 
-        # Draw base turret
+        # Base turret
         draw_turret(ax, joint_2)
 
-        # Draw shoulder link
+        # Shoulder link
         draw_link(ax, joint_2, joint_3, LINK_COLORS[2])
 
-        # Draw elbow link
+        # Elbow link
         draw_link(ax, joint_3, joint_4, LINK_COLORS[3])
 
-        # Draw spherical joints
+        # Spherical joints
         draw_joint(ax, joint_1, LINK_COLORS[0])
         draw_joint(ax, joint_2, LINK_COLORS[1])
         draw_joint(ax, joint_3, LINK_COLORS[2])
@@ -588,8 +681,10 @@ if __name__ == "__main__":
         INITIAL_ELBOW_ANGLE
     ]
 
-    print("\nINDUSTRIAL MANIPULATOR - JOINT LIMITS")
+    print("\nINDUSTRIAL MANIPULATOR - KINEMATICS")
     print("=" * 50)
+
+    print("\nINITIAL JOINT CONFIGURATION")
 
     joint_names = [
         "Prismatic extension",
@@ -601,24 +696,16 @@ if __name__ == "__main__":
     for name, value in zip(joint_names, joint_values):
         print(f"{name}: {value}")
 
-    print("\nJOINT LIMITS")
+    # Validate initial configuration
+    joint_values = validate_joint_configuration(joint_values)
+
+    print("\nJOINT CONFIGURATION VALIDATED")
+
+    # Forward kinematics
+    print("\nFORWARD KINEMATICS")
     print("=" * 50)
 
-    print(f"J1 Prismatic: {PRISMATIC_MIN} to {PRISMATIC_MAX} m")
-    print(f"J2 Base: {BASE_MIN} to {BASE_MAX} degrees")
-    print(f"J3 Shoulder: {SHOULDER_MIN} to {SHOULDER_MAX} degrees")
-    print(f"J4 Elbow: {ELBOW_MIN} to {ELBOW_MAX} degrees")
-
-    # Validate current configuration
-    validated_values = validate_joint_configuration(joint_values)
-
-    print("\nJoint configuration successfully validated.")
-
-    # Calculate joint positions
-    joint_positions = calculate_joint_positions(validated_values)
-
-    print("\nJOINT POSITIONS")
-    print("=" * 50)
+    joint_positions = calculate_joint_positions(joint_values)
 
     position_names = [
         "Robot Base",
@@ -636,8 +723,29 @@ if __name__ == "__main__":
             f"Z={position[2]:.4f}"
         )
 
+    target_position = forward_kinematics(joint_values)
+
     print("\nFinal end position:")
-    print(forward_kinematics(validated_values))
+    print(target_position)
+
+    # Inverse kinematics
+    print("\nINVERSE KINEMATICS")
+    print("=" * 50)
+
+    try:
+        calculated_configuration = inverse_kinematics(
+            target_position,
+            q4=joint_values[3]
+        )
+
+        print("Calculated joint configuration:")
+        print(calculated_configuration)
+
+        print("\nIK verification position:")
+        print(forward_kinematics(calculated_configuration))
+
+    except ValueError as error:
+        print(f"Inverse kinematics error: {error}")
 
     # Start robot movement animation
     robot_animation = animate_robot()
