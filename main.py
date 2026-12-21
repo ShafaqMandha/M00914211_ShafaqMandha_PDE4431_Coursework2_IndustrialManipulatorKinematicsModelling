@@ -10,7 +10,7 @@ Task: Coursework 2
 Description:
 Four-joint PRRR industrial manipulator using Denavit-Hartenberg
 parameters, forward kinematics, inverse kinematics, joint-space
-trajectory planning and solid 3D visualisation.
+trajectory planning, workspace analysis and solid 3D visualisation.
 
 Configuration: PRRR (Prismatic Base, 3 Revolute Joints)
 
@@ -40,7 +40,9 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 
 
+# ==============================================================================
 # ROBOT CONFIGURATION
+# ==============================================================================
 
 LINK_1_LENGTH = 1.2
 LINK_2_LENGTH = 0.0
@@ -86,7 +88,19 @@ LINK_COLORS = [
 TURRET_COLOR = "#E8C1D5"
 
 
+# ==============================================================================
+# WORKSPACE CONFIGURATION
+# ==============================================================================
+
+WORKSPACE_SAMPLES = 20000
+WORKSPACE_RANDOM_SEED = 42
+WORKSPACE_COLOR = "#CDB4DB"
+WORKSPACE_POINT_SIZE = 2
+
+
+# ==============================================================================
 # DENAVIT-HARTENBERG TRANSFORMATION
+# ==============================================================================
 
 def dh_transform(a, alpha, d, theta):
     """Calculate the standard DH homogeneous transformation."""
@@ -104,7 +118,9 @@ def dh_transform(a, alpha, d, theta):
     ], dtype=float)
 
 
+# ==============================================================================
 # JOINT CONFIGURATION VALIDATION
+# ==============================================================================
 
 def validate_joint_configuration(q):
     """Validate the four joint variables and their limits."""
@@ -138,7 +154,9 @@ def validate_joint_configuration(q):
     return q
 
 
+# ==============================================================================
 # FORWARD KINEMATICS
+# ==============================================================================
 
 def forward_kinematics(q, return_all=False):
     """Calculate the end position or cumulative DH transformations."""
@@ -174,7 +192,9 @@ def forward_kinematics(q, return_all=False):
     return T04[:3, 3].copy()
 
 
+# ==============================================================================
 # INVERSE KINEMATICS
+# ==============================================================================
 
 def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
     """Calculate a valid joint configuration for an XYZ target."""
@@ -208,14 +228,17 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
 
     for theta3 in np.linspace(SHOULDER_MIN, SHOULDER_MAX, 1801):
         theta3_radians = np.radians(theta3)
+
         planar_radial = (
             LINK_3_LENGTH * np.cos(theta3_radians)
             + LINK_4_LENGTH * np.cos(theta3_radians + elbow)
         )
+
         planar_height = (
             LINK_3_LENGTH * np.sin(theta3_radians)
             + LINK_4_LENGTH * np.sin(theta3_radians + elbow)
         )
+
         q1 = z - planar_height
         candidate = np.array([q1, theta2, theta3, q4])
 
@@ -225,8 +248,13 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
             continue
 
         calculated = forward_kinematics(candidate)
-        radial_error = abs(np.hypot(calculated[0], calculated[1]) - radial_distance)
+
+        radial_error = abs(
+            np.hypot(calculated[0], calculated[1]) - radial_distance
+        )
+
         error = radial_error + abs(calculated[2] - z)
+
         if error < best_error:
             best_error = error
             best_candidate = candidate
@@ -234,9 +262,9 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
         if np.allclose(calculated, target, atol=1e-7):
             return candidate
 
-    # A supplied elbow can make a target outside the fixed-elbow circle.
-    # Return the nearest valid fixed-elbow configuration for elbow-input tests.
-    if best_candidate is not None and radial_distance <= LINK_3_LENGTH + LINK_4_LENGTH:
+    if best_candidate is not None and radial_distance <= (
+        LINK_3_LENGTH + LINK_4_LENGTH
+    ):
         return best_candidate
 
     raise ValueError(
@@ -244,7 +272,9 @@ def inverse_kinematics(target, q4=INITIAL_ELBOW_ANGLE):
     )
 
 
+# ==============================================================================
 # JOINT POSITION EXTRACTION
+# ==============================================================================
 
 def calculate_joint_positions(q):
     """Return the base and four joint XYZ positions."""
@@ -260,7 +290,9 @@ def calculate_joint_positions(q):
     ]
 
 
+# ==============================================================================
 # TRAJECTORY PLANNING
+# ==============================================================================
 
 def smoothstep(t):
     """
@@ -279,11 +311,6 @@ def smoothstep(t):
 def plan_joint_trajectory(start, end, num_points=100):
     """
     Generate a smooth trajectory between two joint configurations.
-
-    Parameters:
-        start: Initial four-joint configuration.
-        end: Final four-joint configuration.
-        num_points: Number of trajectory configurations.
 
     Returns:
         NumPy array with shape (num_points, 4).
@@ -306,15 +333,223 @@ def plan_joint_trajectory(start, end, num_points=100):
 
     for t in time_values:
         progress = smoothstep(float(t))
-
         configuration = start + progress * (end - start)
-
         trajectory.append(configuration)
 
     return np.asarray(trajectory, dtype=float)
 
 
+# ==============================================================================
+# WORKSPACE ANALYSIS
+# ==============================================================================
+
+def calculate_workspace(
+    num_samples=WORKSPACE_SAMPLES,
+    seed=WORKSPACE_RANDOM_SEED
+):
+    """
+    Calculate the reachable workspace using sampled joint configurations.
+
+    Random configurations are generated within the four joint limits.
+    Forward kinematics converts each configuration into an XYZ position.
+
+    Returns:
+        NumPy array with shape (num_samples, 3).
+    """
+
+    if isinstance(num_samples, bool) or not isinstance(
+        num_samples, (int, np.integer)
+    ):
+        raise ValueError("Number of workspace samples must be an integer.")
+
+    if num_samples < 1:
+        raise ValueError("At least one workspace sample is required.")
+
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)):
+        raise ValueError("Random seed must be an integer.")
+
+    rng = np.random.default_rng(seed)
+
+    prismatic_values = rng.uniform(
+        PRISMATIC_MIN, PRISMATIC_MAX, num_samples
+    )
+
+    base_values = rng.uniform(
+        BASE_MIN, BASE_MAX, num_samples
+    )
+
+    shoulder_values = rng.uniform(
+        SHOULDER_MIN, SHOULDER_MAX, num_samples
+    )
+
+    elbow_values = rng.uniform(
+        ELBOW_MIN, ELBOW_MAX, num_samples
+    )
+
+    workspace_points = []
+
+    for i in range(num_samples):
+
+        configuration = [
+            prismatic_values[i],
+            base_values[i],
+            shoulder_values[i],
+            elbow_values[i]
+        ]
+
+        position = forward_kinematics(configuration)
+
+        workspace_points.append(position)
+
+    return np.asarray(workspace_points, dtype=float)
+
+
+def analyse_workspace(workspace_points):
+    """
+    Calculate the minimum and maximum reachable XYZ coordinates.
+
+    Returns:
+        Dictionary containing workspace boundaries and radial reach.
+    """
+
+    workspace_points = np.asarray(workspace_points, dtype=float)
+
+    if workspace_points.ndim != 2 or workspace_points.shape[1] != 3:
+        raise ValueError("Workspace points must have shape (n, 3).")
+
+    if len(workspace_points) == 0:
+        raise ValueError("Workspace data cannot be empty.")
+
+    if not np.all(np.isfinite(workspace_points)):
+        raise ValueError("Workspace positions must be finite.")
+
+    minimum = np.min(workspace_points, axis=0)
+    maximum = np.max(workspace_points, axis=0)
+
+    radial_distances = np.sqrt(
+        workspace_points[:, 0] ** 2
+        + workspace_points[:, 1] ** 2
+    )
+
+    return {
+        "minimum": minimum,
+        "maximum": maximum,
+        "x_range": (minimum[0], maximum[0]),
+        "y_range": (minimum[1], maximum[1]),
+        "z_range": (minimum[2], maximum[2]),
+        "maximum_radial_reach": np.max(radial_distances),
+        "sample_count": len(workspace_points)
+    }
+
+
+def print_workspace_report(workspace_points):
+    """Print the calculated workspace boundaries."""
+
+    report = analyse_workspace(workspace_points)
+
+    print("\nWORKSPACE ANALYSIS")
+    print("=" * 50)
+
+    print("Number of sampled positions:", report["sample_count"])
+
+    print("\nReachable coordinate ranges:")
+
+    print(
+        f"X: {report['x_range'][0]:.3f} m "
+        f"to {report['x_range'][1]:.3f} m"
+    )
+
+    print(
+        f"Y: {report['y_range'][0]:.3f} m "
+        f"to {report['y_range'][1]:.3f} m"
+    )
+
+    print(
+        f"Z: {report['z_range'][0]:.3f} m "
+        f"to {report['z_range'][1]:.3f} m"
+    )
+
+    print(
+        "Maximum radial reach:",
+        f"{report['maximum_radial_reach']:.3f} m"
+    )
+
+    print("\nWorkspace calculation completed successfully.")
+    print("=" * 50)
+
+
+def display_workspace(workspace_points):
+    """
+    Display the calculated reachable workspace in 3D.
+
+    Each point represents an end-effector position produced
+    by a valid joint configuration.
+    """
+
+    workspace_points = np.asarray(workspace_points, dtype=float)
+
+    report = analyse_workspace(workspace_points)
+
+    fig = plt.figure(figsize=(10, 8))
+    ax = fig.add_subplot(111, projection="3d")
+
+    ax.scatter(
+        workspace_points[:, 0],
+        workspace_points[:, 1],
+        workspace_points[:, 2],
+        color=WORKSPACE_COLOR,
+        s=WORKSPACE_POINT_SIZE,
+        alpha=0.18,
+        label="Reachable positions"
+    )
+
+    ax.scatter(
+        [0], [0], [0],
+        color="#F4A7B9",
+        s=65,
+        marker="o",
+        label="Robot base"
+    )
+
+    ax.set_title(
+        "PRRR Industrial Manipulator - Reachable Workspace",
+        fontsize=13,
+        color="#8D6278",
+        pad=18
+    )
+
+    ax.set_xlabel("X Position (m)")
+    ax.set_ylabel("Y Position (m)")
+    ax.set_zlabel("Z Position (m)")
+
+    padding = 0.1
+
+    ax.set_xlim(
+        report["x_range"][0] - padding,
+        report["x_range"][1] + padding
+    )
+
+    ax.set_ylim(
+        report["y_range"][0] - padding,
+        report["y_range"][1] + padding
+    )
+
+    ax.set_zlim(
+        min(0, report["z_range"][0] - padding),
+        report["z_range"][1] + padding
+    )
+
+    ax.set_box_aspect((1, 1, 1))
+    ax.grid(True)
+    ax.legend()
+
+    plt.tight_layout()
+    plt.show()
+
+
+# ==============================================================================
 # 3D LINK VISUALISATION
+# ==============================================================================
 
 def draw_link(ax, start, end, color, radius=LINK_RADIUS):
     """Draw a solid cylindrical link between two 3D points."""
@@ -432,7 +667,9 @@ def draw_turret(ax, position):
     )
 
 
+# ==============================================================================
 # ROBOT DISPLAY
+# ==============================================================================
 
 def draw_robot_on_axes(ax, q, title="Four-Joint PRRR Industrial Manipulator"):
     """Draw the complete robot on an existing 3D axes."""
@@ -494,7 +731,9 @@ def display_robot(q):
     plt.show()
 
 
+# ==============================================================================
 # ROBOT MOVEMENT ANIMATION
+# ==============================================================================
 
 def animate_robot(start=None, end=None, num_points=60):
     """Animate the robot following a smooth joint-space trajectory."""
@@ -547,7 +786,9 @@ def animate_robot(start=None, end=None, num_points=60):
     return animation
 
 
+# ==============================================================================
 # MAIN PROGRAM
+# ==============================================================================
 
 if __name__ == "__main__":
 
@@ -614,6 +855,16 @@ if __name__ == "__main__":
     print("Number of trajectory points:", len(trajectory))
     print("Starting configuration:", trajectory[0])
     print("Ending configuration:", trajectory[-1])
+
+    # Workspace analysis
+    workspace_points = calculate_workspace(
+        num_samples=WORKSPACE_SAMPLES
+    )
+
+    print_workspace_report(workspace_points)
+
+    # Display reachable workspace
+    display_workspace(workspace_points)
 
     # Animate the planned trajectory
     robot_animation = animate_robot(
