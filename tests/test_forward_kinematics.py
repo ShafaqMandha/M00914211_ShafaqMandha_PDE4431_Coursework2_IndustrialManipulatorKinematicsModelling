@@ -112,3 +112,84 @@ def test_end_position_matches_final_transformation():
         position,
         frames[-1][:3, 3]
     )
+
+
+def test_dh_translation_along_z():
+    """Test translation along the Z axis."""
+
+    T = dh_transform(
+        a=0,
+        alpha=0,
+        d=0.5,
+        theta=0
+    )
+
+    expected = np.array([
+        [1, 0, 0, 0],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0.5],
+        [0, 0, 0, 1]
+    ])
+
+    assert np.allclose(T, expected)
+
+
+def test_dh_translation_along_x():
+    """Test link length translation along the X axis."""
+
+    T = dh_transform(
+        a=0.5,
+        alpha=0,
+        d=0,
+        theta=0
+    )
+
+    expected = np.array([
+        [1, 0, 0, 0.5],
+        [0, 1, 0, 0],
+        [0, 0, 1, 0],
+        [0, 0, 0, 1]
+    ])
+
+    assert np.allclose(T, expected)
+
+
+def test_dh_rotation_about_z():
+    """Test a 90-degree rotation about the Z axis."""
+
+    T = dh_transform(
+        a=0,
+        alpha=0,
+        d=0,
+        theta=np.pi / 2
+    )
+
+    expected = np.array([
+        [0, -1, 0, 0],
+        [1,  0, 0, 0],
+        [0,  0, 1, 0],
+        [0,  0, 0, 1]
+    ])
+
+    assert np.allclose(T, expected, atol=1e-10)
+
+
+def test_dh_rotation_about_x():
+    """Test a 90-degree link twist about the X axis."""
+
+    T = dh_transform(
+        a=0,
+        alpha=np.pi / 2,
+        d=0,
+        theta=0
+    )
+
+    expected = np.array([
+        [1, 0,  0, 0],
+        [0, 0, -1, 0],
+        [0, 1,  0, 0],
+        [0, 0,  0, 1]
+    ])
+
+    assert np.allclose(T, expected, atol=1e-10)
+
