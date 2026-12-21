@@ -1,3 +1,20 @@
+"""
+PDE4431 Coursework 2
+Forward Kinematics Tests
+
+Name: Shafaq Mandha
+MISIS: M00914211
+Module: PDE4431 Robot Manipulation
+Task: Coursework 2
+
+Description:
+Unit tests for the four-joint PRRR industrial manipulator.
+Tests cover Denavit-Hartenberg transformations, prismatic
+joint movement, link lengths, forward kinematics,
+joint position extraction, solid link geometry and
+joint configuration validation.
+"""
+
 import numpy as np
 import pytest
 
