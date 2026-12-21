@@ -9,7 +9,8 @@ Task: Coursework 2
 
 Description:
 Four-joint PRRR industrial manipulator using Denavit-Hartenberg
-parameters, forward kinematics and solid 3D visualisation.
+parameters, forward kinematics, solid 3D visualisation and
+robot movement animation.
 
 Configuration: PRRR (Prismatic Base, 3 Revolute Joints)
 
@@ -36,6 +37,7 @@ Joint 4: Revolute - Elbow Pitch
 
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
 
 
 # ROBOT CONFIGURATION
@@ -62,13 +64,16 @@ JOINT_RADIUS = 0.055
 TURRET_HEIGHT = 0.10
 TURRET_RADIUS = 0.09
 
-# Link colours
+# Pastel colour palette
 LINK_COLORS = [
-    "#888888",  # Prismatic lift
-    "#1f77b4",  # Base rotation
-    "#ff7f0e",  # Shoulder
-    "#9467bd"   # Elbow
+    "#F4A7B9",  # Blush pink - Prismatic lift
+    "#CDB4DB",  # Lavender - Base rotation
+    "#FFC8A2",  # Peach - Shoulder
+    "#A8DADC"   # Pastel blue - Elbow
 ]
+
+TURRET_COLOR = "#E8C1D5"
+JOINT_EDGE_COLOR = "#FFFFFF"
 
 
 # DENAVIT-HARTENBERG TRANSFORMATION
@@ -324,7 +329,7 @@ def draw_link(ax, start, end, color, radius=LINK_RADIUS):
 
 def draw_joint(ax, position, color, radius=JOINT_RADIUS):
     """
-    Draw a spherical robot joint.
+    Draw a spherical robot joint using the pastel colour palette.
     """
 
     position = np.asarray(position, dtype=float)
@@ -346,7 +351,7 @@ def draw_joint(ax, position, color, radius=JOINT_RADIUS):
 
 def draw_turret(ax, position):
     """
-    Draw the cylindrical base turret of the manipulator.
+    Draw the pastel cylindrical base turret of the manipulator.
     """
 
     position = np.asarray(position, dtype=float)
@@ -365,7 +370,7 @@ def draw_turret(ax, position):
 
     ax.plot_surface(
         x, y, z_grid,
-        color="#555555",
+        color=TURRET_COLOR,
         edgecolor="none",
         shade=True
     )
@@ -425,41 +430,18 @@ def display_robot(q):
     draw_joint(ax, elbow_joint, LINK_COLORS[3])
 
     # Coordinate labels
-    ax.text(
-        *base,
-        " Base",
-        color="black"
-    )
-
-    ax.text(
-        *prismatic_joint,
-        " J1",
-        color="black"
-    )
-
-    ax.text(
-        *base_joint,
-        " J2",
-        color="black"
-    )
-
-    ax.text(
-        *shoulder_joint,
-        " J3",
-        color="black"
-    )
-
-    ax.text(
-        *elbow_joint,
-        " J4",
-        color="black"
-    )
+    ax.text(*base, " Base", color="#555555")
+    ax.text(*prismatic_joint, " J1", color="#555555")
+    ax.text(*base_joint, " J2", color="#555555")
+    ax.text(*shoulder_joint, " J3", color="#555555")
+    ax.text(*elbow_joint, " J4", color="#555555")
 
     # Plot configuration
     ax.set_title(
         "Four-Joint PRRR Industrial Manipulator",
         fontsize=14,
-        pad=20
+        pad=20,
+        color="#8D6278"
     )
 
     ax.set_xlabel("X Position (m)")
@@ -475,6 +457,141 @@ def display_robot(q):
 
     plt.tight_layout()
     plt.show()
+
+
+# ROBOT MOVEMENT ANIMATION - COMMIT 11
+
+def animate_robot():
+    """
+    Animate the four-joint PRRR industrial manipulator.
+
+    The solid cylindrical links, base turret and spherical
+    joints are redrawn at every animation frame.
+
+    Returns:
+        Matplotlib FuncAnimation object.
+    """
+
+    # Starting joint configuration
+    start_config = np.array([
+        INITIAL_EXTENSION,
+        INITIAL_BASE_ANGLE,
+        INITIAL_SHOULDER_ANGLE,
+        INITIAL_ELBOW_ANGLE
+    ])
+
+    # Target joint configuration
+    end_config = np.array([
+        1.0,
+        60.0,
+        35.0,
+        -50.0
+    ])
+
+    # Validate both configurations
+    start_config = validate_joint_configuration(start_config)
+    end_config = validate_joint_configuration(end_config)
+
+    # Create animation figure
+    fig = plt.figure(figsize=(10, 8))
+    ax = fig.add_subplot(111, projection="3d")
+
+    def update(frame):
+        """
+        Redraw the complete solid robot for each frame.
+        """
+
+        ax.clear()
+
+        # Interpolate joint configuration
+        q = start_config + frame * (
+            end_config - start_config
+        )
+
+        # Calculate joint positions
+        positions = calculate_joint_positions(q)
+
+        base = positions[0]
+        prismatic_joint = positions[1]
+        base_joint = positions[2]
+        shoulder_joint = positions[3]
+        elbow_joint = positions[4]
+
+        # Vertical prismatic link
+        draw_link(
+            ax,
+            base,
+            prismatic_joint,
+            LINK_COLORS[0]
+        )
+
+        # Base turret
+        draw_turret(ax, base_joint)
+
+        # Shoulder link
+        draw_link(
+            ax,
+            base_joint,
+            shoulder_joint,
+            LINK_COLORS[2]
+        )
+
+        # Elbow link
+        draw_link(
+            ax,
+            shoulder_joint,
+            elbow_joint,
+            LINK_COLORS[3]
+        )
+
+        # Joint spheres
+        draw_joint(ax, prismatic_joint, LINK_COLORS[0])
+        draw_joint(ax, base_joint, LINK_COLORS[1])
+        draw_joint(ax, shoulder_joint, LINK_COLORS[2])
+        draw_joint(ax, elbow_joint, LINK_COLORS[3])
+
+        # Joint labels
+        ax.text(*base, " Base", color="#555555")
+        ax.text(*prismatic_joint, " J1", color="#555555")
+        ax.text(*base_joint, " J2", color="#555555")
+        ax.text(*shoulder_joint, " J3", color="#555555")
+        ax.text(*elbow_joint, " J4", color="#555555")
+
+        # Preserve original graph dimensions
+        ax.set_xlim(-1.2, 1.2)
+        ax.set_ylim(-1.2, 1.2)
+        ax.set_zlim(0, 1.8)
+
+        ax.set_box_aspect((1, 1, 1))
+        ax.grid(True)
+
+        ax.set_xlabel("X Position (m)")
+        ax.set_ylabel("Y Position (m)")
+        ax.set_zlabel("Z Position (m)")
+
+        ax.set_title(
+            "Four-Joint PRRR Industrial Manipulator\n"
+            f"Lift: {q[0]:.2f} m | "
+            f"Base: {q[1]:.1f} deg | "
+            f"Shoulder: {q[2]:.1f} deg | "
+            f"Elbow: {q[3]:.1f} deg",
+            fontsize=11,
+            pad=15,
+            color="#8D6278"
+        )
+
+    # Generate animation
+    robot_animation = FuncAnimation(
+        fig,
+        update,
+        frames=np.linspace(0.0, 1.0, 60),
+        interval=80,
+        blit=False,
+        repeat=True,
+        cache_frame_data=False
+    )
+
+    return robot_animation
 
 
 # MAIN PROGRAM
@@ -520,5 +637,7 @@ if __name__ == "__main__":
     print("\nFinal end position:")
     print(forward_kinematics(joint_values))
 
-    display_robot(joint_values)
+    # Start robot movement animation
+    robot_animation = animate_robot()
 
+    plt.show()
