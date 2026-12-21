@@ -114,11 +114,16 @@ def dh_transform(a, alpha, d, theta):
 
 
 # ==============================================================================
-# JOINT CONFIGURATION VALIDATION
+# JOINT LIMIT CHECKING AND CONFIGURATION VALIDATION
 # ==============================================================================
 
-def validate_joint_configuration(q):
-    """Validate the four joint variables and their limits."""
+def check_joint_limits(q):
+    """
+    Check whether all four joints are within their permitted limits.
+
+    Returns True when the configuration is valid.
+    Raises ValueError when any joint exceeds its limits.
+    """
 
     try:
         q = np.asarray(q, dtype=float)
@@ -131,22 +136,34 @@ def validate_joint_configuration(q):
     if not np.all(np.isfinite(q)):
         raise ValueError("Joint variables must be finite.")
 
+    # J1: Prismatic vertical lift
     if not PRISMATIC_MIN <= q[0] <= PRISMATIC_MAX:
         raise ValueError(
-            f"Prismatic extension must be between "
+            f"J1 Prismatic extension must be between "
             f"{PRISMATIC_MIN} and {PRISMATIC_MAX} metres."
         )
 
+    # J2, J3 and J4: Revolute joints
     for joint_number, (minimum, maximum) in JOINT_LIMITS.items():
         angle = q[joint_number - 1]
 
         if not minimum <= angle <= maximum:
             raise ValueError(
-                f"Joint {joint_number} angle must be between "
+                f"J{joint_number} angle must be between "
                 f"{minimum} and {maximum} degrees."
             )
 
-    return q
+    return True
+
+
+def validate_joint_configuration(q):
+    """
+    Validate a robot configuration and return its numerical values.
+    """
+
+    check_joint_limits(q)
+
+    return np.asarray(q, dtype=float)
 
 
 # ==============================================================================
