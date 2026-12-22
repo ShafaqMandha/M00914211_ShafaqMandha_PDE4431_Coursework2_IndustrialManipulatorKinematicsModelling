@@ -18,7 +18,17 @@ The manipulator consists of one prismatic joint and three revolute joints. The s
 
 The project applies Denavit–Hartenberg (DH) parameters, forward and inverse kinematics, joint-space and Cartesian trajectory planning, and workspace analysis to an industrial robotic manipulation task.
 
-## 2. Robot Configuration
+## 2. Project Demonstration Video
+
+The following video demonstrates the PRRR industrial manipulator simulation, including the robot configuration, workcell, trajectory planning, and pick-and-place operation.
+
+[![PRRR Industrial Manipulator Demonstration](https://img.youtube.com/vi/fkeJGAKNWw8/maxresdefault.jpg)](https://youtu.be/fkeJGAKNWw8)
+
+**[▶ Watch the Full Project Demonstration on YouTube](https://youtu.be/fkeJGAKNWw8)**
+
+---
+
+## 3. Robot Configuration
 
 The robot uses a PRRR joint configuration:
 
@@ -47,7 +57,7 @@ The robot uses a PRRR joint configuration:
 | J3 | -90° | 90° |
 | J4 | -135° | 135° |
 
-## 3. Denavit–Hartenberg Parameters
+## 4. Denavit–Hartenberg Parameters
 
 The standard Denavit–Hartenberg convention is used to represent the robot's joint and link transformations.
 
@@ -69,38 +79,44 @@ The joint variables are represented by:
 
 ![DH Coordinate Frames](images/dh_frames.png)
 
-## 4. Implemented Features
+## 5. Implemented Features
 
 ### Forward Kinematics
+
 - Implements the DH homogeneous transformation matrix.
 - Calculates transformations between consecutive coordinate frames.
 - Determines the end-effector position and orientation.
 
 ### Inverse Kinematics
+
 - Calculates joint configurations for specified end-effector targets.
 - Uses a numerical shoulder-angle candidate search with a fixed elbow angle.
 - Verifies the resulting configuration using forward kinematics.
 
 ### Joint Limits and Configuration Validation
+
 - Checks joint values against their defined limits.
 - Validates robot configurations before trajectory execution.
 
 ### Trajectory Planning
+
 - Implements quintic smoothstep interpolation for smooth joint-space movement.
 - Generates joint-space trajectories between configurations.
 - Supports Cartesian path planning and conversion into joint-space trajectories.
 
 ### Workspace Analysis
+
 - Samples the robot's reachable configurations.
 - Analyses the resulting workspace positions.
 - Provides a visual representation of the robot's working envelope.
 
 ### Pick-and-Place Simulation
+
 - Simulates the transfer of three objects from a table to a multi-level shelf.
 - Uses separate shelf levels and object placement positions.
 - Visualises the pick-and-place sequence through an animation.
 
-## 5. Simulation Visualisations
+## 6. Simulation Visualisations
 
 ### Robot Overview
 
@@ -132,7 +148,7 @@ The animated pick-and-place operation demonstrates the manipulator transferring 
 
 ![Pick and Place Simulation](images/pick_and_place.gif)
 
-## 6. Interactive Simulation Controls
+## 7. Interactive Simulation Controls
 
 | Control | Function |
 |---|---|
@@ -142,7 +158,7 @@ The animated pick-and-place operation demonstrates the manipulator transferring 
 | Joint Graphs | Opens the joint trajectory plots |
 | Reset & Run | Resets and runs the animation again |
 
-## 7. Project Structure
+## 8. Project Structure
 
 ```text
 M00914211_ShafaqMandha_PDE4431_CW2/
@@ -174,7 +190,7 @@ M00914211_ShafaqMandha_PDE4431_CW2/
 
 Python cache directories and pytest cache files are excluded because they are generated automatically.
 
-## 8. Installation and Requirements
+## 9. Installation and Requirements
 
 ### Prerequisites
 
@@ -195,7 +211,7 @@ The project uses:
 - **Matplotlib** – 3D visualisation, plotting, and animation.
 - **Pytest** – automated testing.
 
-## 9. Running the Simulation
+## 10. Running the Simulation
 
 From the project root, execute:
 
@@ -205,7 +221,7 @@ python main/prrr_robot.py
 
 This runs the manipulator simulation and displays the interactive visualisation.
 
-## 10. Running the Tests
+## 11. Running the Tests
 
 Run the complete test suite from the project root:
 
@@ -224,7 +240,7 @@ The tests cover:
 | `test_trajectory.py` | Trajectory planning |
 | `test_workspace.py` | Workspace calculations |
 
-## 11. Conclusion
+## 12. Conclusion
 
 This coursework demonstrates the application of robotic kinematics and trajectory planning to a four-joint PRRR industrial manipulator.
 
