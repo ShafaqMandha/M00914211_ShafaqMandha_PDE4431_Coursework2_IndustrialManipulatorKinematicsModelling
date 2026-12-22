@@ -16,7 +16,7 @@ visualisation colours and DH transformation configuration.
 import numpy as np
 import pytest
 
-from main import (
+from main.prrr_robot import (
     LINK_1_LENGTH,
     LINK_2_LENGTH,
     LINK_3_LENGTH,

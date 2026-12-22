@@ -25,7 +25,7 @@ Tests cover:
 import pytest
 import numpy as np
 
-from main import (
+from main.prrr_robot import (
     validate_joint_configuration,
     check_joint_limits,
     PRISMATIC_MIN,

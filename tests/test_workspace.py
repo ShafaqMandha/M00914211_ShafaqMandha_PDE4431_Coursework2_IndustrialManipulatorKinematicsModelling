@@ -15,7 +15,7 @@ and 3D working-envelope generation.
 import numpy as np
 import pytest
 
-from main import (
+from main.prrr_robot import (
     calculate_workspace,
     analyse_workspace,
     generate_workspace_envelope,

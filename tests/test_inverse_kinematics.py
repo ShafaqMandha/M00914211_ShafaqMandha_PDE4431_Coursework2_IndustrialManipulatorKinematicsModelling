@@ -18,7 +18,7 @@ invalid target coordinates.
 import numpy as np
 import pytest
 
-from main import (
+from main.prrr_robot import (
     inverse_kinematics,
     forward_kinematics,
     validate_joint_configuration,

@@ -1,19 +1,7 @@
-# Python
 __pycache__/
 *.py[cod]
-*.pyd
-
-# Virtual environment
+.pytest_cache/
 .venv/
 venv/
-
-# Testing
-.pytest_cache/
-.coverage
-
-# VS Code
+.idea/
 .vscode/
-
-# Operating system
-.DS_Store
-Thumbs.db

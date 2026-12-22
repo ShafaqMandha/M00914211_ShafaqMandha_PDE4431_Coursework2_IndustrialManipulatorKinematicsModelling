@@ -18,7 +18,7 @@ joint configuration validation.
 import numpy as np
 import pytest
 
-from main import (
+from main.prrr_robot import (
     dh_transform,
     forward_kinematics,
     calculate_joint_positions,

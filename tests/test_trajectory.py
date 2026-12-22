@@ -34,7 +34,7 @@ Tests cover:
 import numpy as np
 import pytest
 
-from main import (
+from main.prrr_robot import (
     smoothstep,
     plan_joint_trajectory,
     validate_joint_configuration
